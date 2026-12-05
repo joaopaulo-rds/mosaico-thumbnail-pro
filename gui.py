@@ -6,7 +6,8 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QLabel, QComboBox,
     QCheckBox, QFileDialog, QProgressBar, QGroupBox, QFrame, QMessageBox,
-    QAbstractItemView, QProgressDialog, QTabWidget, QSpinBox
+    QAbstractItemView, QProgressDialog, QTabWidget, QSpinBox, QButtonGroup,
+    QMenu, QApplication, QDialog, QPlainTextEdit, QStyle
 )
 
 from utils import (
@@ -130,6 +131,45 @@ QSpinBox {
 QSpinBox:hover {
     border-color: #89B4FA;
 }
+QSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    background-color: #313244;
+    border-left: 1px solid #45475A;
+    border-bottom: 1px solid #45475A;
+    border-top-right-radius: 6px;
+}
+QSpinBox::up-button:hover {
+    background-color: #45475A;
+}
+QSpinBox::up-button:pressed {
+    background-color: #585B70;
+}
+QSpinBox::up-arrow {
+    image: url("__ARROW_UP__");
+    width: 10px;
+    height: 10px;
+}
+QSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 22px;
+    background-color: #313244;
+    border-left: 1px solid #45475A;
+    border-bottom-right-radius: 6px;
+}
+QSpinBox::down-button:hover {
+    background-color: #45475A;
+}
+QSpinBox::down-button:pressed {
+    background-color: #585B70;
+}
+QSpinBox::down-arrow {
+    image: url("__ARROW_DOWN__");
+    width: 10px;
+    height: 10px;
+}
 QCheckBox {
     spacing: 8px;
 }
@@ -186,6 +226,118 @@ QTabBar::tab:hover:!selected {
 }
 """
 
+def ensure_arrow_icons():
+    """Garante a existência dos ícones de seta azul claro para os botões dos SpinBoxes."""
+    arrow_up_path = get_resource_path(os.path.join("assets", "arrow_up.png"))
+    arrow_down_path = get_resource_path(os.path.join("assets", "arrow_down.png"))
+    if not os.path.exists(arrow_up_path) or not os.path.exists(arrow_down_path):
+        try:
+            from PIL import Image, ImageDraw
+            os.makedirs(os.path.dirname(arrow_up_path), exist_ok=True)
+            if not os.path.exists(arrow_up_path):
+                img_up = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+                d = ImageDraw.Draw(img_up)
+                d.polygon([(8, 3), (13, 11), (3, 11)], fill=(137, 180, 250, 255))
+                img_up.save(arrow_up_path)
+            if not os.path.exists(arrow_down_path):
+                img_down = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+                d = ImageDraw.Draw(img_down)
+                d.polygon([(8, 12), (13, 4), (3, 4)], fill=(137, 180, 250, 255))
+                img_down.save(arrow_down_path)
+        except Exception as e:
+            print(f"Aviso ao gerar ícones de setas: {e}")
+    return (
+        arrow_up_path.replace("\\", "/"),
+        arrow_down_path.replace("\\", "/")
+    )
+
+def get_app_stylesheet():
+    """Retorna a folha de estilos com os caminhos corretos e dinâmicos para as setas dos SpinBoxes."""
+    up_url, down_url = ensure_arrow_icons()
+    return DARK_STYLESHEET.replace("__ARROW_UP__", up_url).replace("__ARROW_DOWN__", down_url)
+
+
+class QueueSummaryDialog(QDialog):
+    """Diálogo de resumo da fila com tamanho limitado e área rolável para erros/pulados."""
+
+    def __init__(self, parent, summary_text, error_list=None):
+        super().__init__(parent)
+        self.setWindowTitle("Resumo Geral da Fila")
+        self.setModal(True)
+
+        screen = QApplication.primaryScreen()
+        avail_h = screen.availableGeometry().height() if screen else 800
+        max_dialog_h = min(680, max(380, int(avail_h * 0.80)))
+
+        self.setMinimumWidth(560)
+        self.setMaximumWidth(760)
+        self.setMaximumHeight(max_dialog_h)
+
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(20, 18, 20, 18)
+        main_layout.setSpacing(12)
+
+        # Cabeçalho com ícone informativo + resumo numérico
+        top_layout = QHBoxLayout()
+        top_layout.setSpacing(14)
+
+        icon_label = QLabel()
+        info_icon = self.style().standardIcon(QStyle.SP_MessageBoxInformation)
+        icon_label.setPixmap(info_icon.pixmap(40, 40))
+        icon_label.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        top_layout.addWidget(icon_label)
+
+        summary_label = QLabel(summary_text.strip())
+        summary_label.setWordWrap(True)
+        summary_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        summary_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        top_layout.addWidget(summary_label, 1)
+
+        main_layout.addLayout(top_layout)
+
+        # Área rolável para itens com erro ou pulados
+        if error_list:
+            err_title = QLabel(f"⚠️ Itens com Erro ou Pulados ({len(error_list)}):")
+            err_title.setStyleSheet("color: #FAB387; font-weight: bold; margin-top: 4px;")
+            main_layout.addWidget(err_title)
+
+            self.error_box = QPlainTextEdit()
+            self.error_box.setReadOnly(True)
+            self.error_box.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+            self.error_box.setMinimumHeight(140)
+            self.error_box.setMaximumHeight(min(300, max(160, max_dialog_h - 300)))
+            self.error_box.setStyleSheet(
+                "QPlainTextEdit {"
+                "  background-color: #1E1E2E;"
+                "  color: #CDD6F4;"
+                "  border: 1px solid #45475A;"
+                "  border-radius: 6px;"
+                "  padding: 8px;"
+                "  font-family: 'Segoe UI', Arial, sans-serif;"
+                "  font-size: 12px;"
+                "}"
+            )
+            lines = []
+            for err_file, err_reason in error_list:
+                lines.append(f"• {err_file}: {err_reason}")
+            self.error_box.setPlainText("\n\n".join(lines))
+            main_layout.addWidget(self.error_box, 1)
+
+        # Botão OK sempre visível no rodapé
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        self.ok_btn = QPushButton("OK")
+        self.ok_btn.setObjectName("primaryBtn")
+        self.ok_btn.setMinimumWidth(110)
+        self.ok_btn.setDefault(True)
+        self.ok_btn.clicked.connect(self.accept)
+        btn_layout.addWidget(self.ok_btn)
+        main_layout.addLayout(btn_layout)
+
+        self.adjustSize()
+        if self.height() > max_dialog_h:
+            self.resize(self.width(), max_dialog_h)
+
 class FFmpegDownloaderThread(QThread):
     progress_signal = Signal(int, str)
     finished_signal = Signal(bool, str)
@@ -239,17 +391,20 @@ class QueueTabWidget(QWidget):
         grid_lbl = QLabel("Grade:")
         self.grid_combo = QComboBox()
         self.grid_combo.addItems([
-            "6 x 4 (24 miniaturas - Padrão)",
-            "4 x 4 (16 miniaturas)",
-            "5 x 4 (20 miniaturas)",
+            "9 x 7 (63 miniaturas - Padrão)",
+            "12 x 10 (120 miniaturas)",
+            "11 x 7 (77 miniaturas)",
+            "7 x 5 (35 miniaturas)",
             "6 x 5 (30 miniaturas)",
-            "6 x 6 (36 miniaturas)",
-            "5 x 5 (25 miniaturas)",
-            "3 x 3 (9 miniaturas)",
-            "2 x 2 (4 miniaturas)",
+            "6 x 4 (24 miniaturas)",
+            "5 x 4 (20 miniaturas)",
+            "8 x 6 (48 miniaturas)",
+            "10 x 8 (80 miniaturas)",
+            "12 x 8 (96 miniaturas)",
+            "10 x 10 (100 miniaturas)",
+            "15 x 10 (150 miniaturas)",
             "Personalizada (Definir ao lado)"
         ])
-        self.grid_combo.setCurrentIndex(0)
         self.grid_combo.currentTextChanged.connect(self.on_grid_preset_changed)
 
         grid_hbox = QHBoxLayout()
@@ -261,16 +416,16 @@ class QueueTabWidget(QWidget):
         if self.mode == "mosaic_only":
             col_lbl = QLabel("Colunas:")
             self.cols_spin = QSpinBox()
-            self.cols_spin.setRange(1, 10)
-            self.cols_spin.setValue(4)
-            self.cols_spin.setToolTip("Número de colunas de miniaturas (1 a 10)")
+            self.cols_spin.setRange(1, 15)
+            self.cols_spin.setValue(10)
+            self.cols_spin.setToolTip("Número de colunas de miniaturas (1 a 15)")
             self.cols_spin.valueChanged.connect(self.on_spin_changed)
 
             row_lbl = QLabel("Linhas:")
             self.rows_spin = QSpinBox()
-            self.rows_spin.setRange(1, 15)
-            self.rows_spin.setValue(6)
-            self.rows_spin.setToolTip("Número de linhas de miniaturas (1 a 15)")
+            self.rows_spin.setRange(1, 25)
+            self.rows_spin.setValue(12)
+            self.rows_spin.setToolTip("Número de linhas de miniaturas (1 a 25)")
             self.rows_spin.valueChanged.connect(self.on_spin_changed)
 
             spin_hbox = QHBoxLayout()
@@ -280,33 +435,44 @@ class QueueTabWidget(QWidget):
             spin_hbox.addWidget(self.rows_spin)
             settings_layout.addLayout(spin_hbox)
 
-            # Formato da imagem (JPEG / PNG)
-            fmt_lbl = QLabel("Formato:")
-            self.img_fmt_combo = QComboBox()
-            self.img_fmt_combo.addItems([
-                "JPEG (.jpg) - Recomendado",
-                "PNG (.png) - Sem Perdas"
-            ])
-            self.img_fmt_combo.setToolTip("Escolha o formato de arquivo para a imagem mosaico gerada.")
-            fmt_hbox = QHBoxLayout()
-            fmt_hbox.addWidget(fmt_lbl)
-            fmt_hbox.addWidget(self.img_fmt_combo)
-            settings_layout.addLayout(fmt_hbox)
+            # Formato da imagem (JPEG / PNG em Checkboxes mutuamente exclusivas)
+            self.fmt_group = QButtonGroup(self)
+            self.fmt_group.setExclusive(True)
 
-            # Opção de conflito de arquivo (Sobrescrever / Numerar)
-            conflict_lbl = QLabel("Se existir:")
-            self.conflict_combo = QComboBox()
-            self.conflict_combo.addItems([
-                "Sobrescrever (Padrão)",
-                "Numerar (_1, _2...)"
-            ])
-            self.conflict_combo.setToolTip("Define se sobrescreve a imagem anterior ou cria cópia com numeração caso já exista.")
-            conflict_hbox = QHBoxLayout()
-            conflict_hbox.addWidget(conflict_lbl)
-            conflict_hbox.addWidget(self.conflict_combo)
-            settings_layout.addLayout(conflict_hbox)
+            self.fmt_jpg_cb = QCheckBox("JPEG (.jpg)")
+            self.fmt_jpg_cb.setChecked(True)
+            self.fmt_jpg_cb.setToolTip("Gera imagem mosaico no formato JPEG (Recomendado, menor tamanho de arquivo).")
+            self.fmt_group.addButton(self.fmt_jpg_cb)
+            settings_layout.addWidget(self.fmt_jpg_cb)
 
+            self.fmt_png_cb = QCheckBox("PNG (.png)")
+            self.fmt_png_cb.setChecked(False)
+            self.fmt_png_cb.setToolTip("Gera imagem mosaico no formato PNG (Sem perdas de compressão).")
+            self.fmt_group.addButton(self.fmt_png_cb)
+            settings_layout.addWidget(self.fmt_png_cb)
+
+            # Opção de conflito de arquivo (Sobrescrever / Numerar em Checkboxes mutuamente exclusivas)
+            self.conflict_group = QButtonGroup(self)
+            self.conflict_group.setExclusive(True)
+
+            self.conflict_overwrite_cb = QCheckBox("Sobrescrever")
+            self.conflict_overwrite_cb.setChecked(True)
+            self.conflict_overwrite_cb.setToolTip("Se já existir uma imagem com o mesmo nome na pasta, sobrescreve o arquivo.")
+            self.conflict_group.addButton(self.conflict_overwrite_cb)
+            settings_layout.addWidget(self.conflict_overwrite_cb)
+
+            self.conflict_number_cb = QCheckBox("Numerar")
+            self.conflict_number_cb.setChecked(False)
+            self.conflict_number_cb.setToolTip("Se já existir uma imagem com o mesmo nome, cria cópia numerada (ex: _1, _2).")
+            self.conflict_group.addButton(self.conflict_number_cb)
+            settings_layout.addWidget(self.conflict_number_cb)
+
+            # Define padrão de grade 12 x 10 na aba Apenas Imagem Mosaico
+            self.grid_combo.setCurrentText("12 x 10 (120 miniaturas)")
         else:
+            # Padrão nas abas de conversão (MP4 e MKV) é 9 x 7 (63 miniaturas)
+            self.grid_combo.setCurrentText("9 x 7 (63 miniaturas - Padrão)")
+
             # Configurações para conversão (MP4 e MKV)
             self.compress_cb = QCheckBox("Compressão Adicional (CRF 24)")
             self.compress_cb.setChecked(True)
@@ -362,6 +528,10 @@ class QueueTabWidget(QWidget):
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self.cancel_queue)
 
+        self.remove_btn = QPushButton("🗑️ Remover Selecionados")
+        self.remove_btn.setToolTip("Remove os vídeos selecionados da fila (você também pode usar a tecla Delete).")
+        self.remove_btn.clicked.connect(self.remove_selected_videos)
+
         self.clear_btn = QPushButton("🧹 Limpar Fila")
         self.clear_btn.clicked.connect(self.clear_queue)
 
@@ -373,6 +543,7 @@ class QueueTabWidget(QWidget):
         btn_layout.addWidget(self.skip_btn)
         btn_layout.addWidget(self.cancel_btn)
         btn_layout.addStretch()
+        btn_layout.addWidget(self.remove_btn)
         btn_layout.addWidget(self.clear_btn)
 
         layout.addLayout(btn_layout)
@@ -391,7 +562,11 @@ class QueueTabWidget(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
         self.table.setColumnWidth(5, 180)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.show_context_menu)
+        self.table.keyPressEvent = self.table_key_press_event
         
         layout.addWidget(self.table)
 
@@ -474,20 +649,207 @@ class QueueTabWidget(QWidget):
             pasta_txt = "Pasta da Imagem: (Mesma do vídeo)" if self.mode == "mosaic_only" else "Pasta do Mosaico: (Mesma do vídeo)"
             self.output_dir_btn.setText(pasta_txt)
 
+    def remove_selected_videos(self):
+        selected_indexes = self.table.selectedIndexes()
+        if not selected_indexes:
+            return
+
+        selected_rows = sorted(list(set(idx.row() for idx in selected_indexes)), reverse=True)
+        is_running = self.worker and self.worker.isRunning()
+        removed_count = 0
+
+        for row in selected_rows:
+            if row < self.table.rowCount():
+                name_item = self.table.item(row, 1)
+                file_path = name_item.toolTip() if name_item else None
+                
+                target_item = None
+                for q_item in self.queue:
+                    if q_item.get("path") == file_path or q_item.get("row") == row:
+                        target_item = q_item
+                        break
+                        
+                if is_running and target_item and target_item.get("status") == "Processando":
+                    continue
+                    
+                if target_item:
+                    self.queue.remove(target_item)
+                self.table.removeRow(row)
+                removed_count += 1
+
+        # Reindexa as linhas remanescentes para manter sincronismo com a tabela
+        for r in range(self.table.rowCount()):
+            name_item = self.table.item(r, 1)
+            if name_item:
+                p = name_item.toolTip()
+                for q_item in self.queue:
+                    if q_item["path"] == p:
+                        q_item["row"] = r
+                        break
+
+        if removed_count > 0:
+            self.status_label.setText(f"🗑️ {removed_count} vídeo(s) removido(s) da fila.")
+            total = len(self.queue)
+            completed_count = sum(1 for i in self.queue if i["status"] in ("Concluído", "Erro", "Cancelado", "Pulado"))
+            if total > 0:
+                self.overall_progress.setValue(int((completed_count / total) * 100))
+            else:
+                self.overall_progress.setValue(0)
+
+    def table_key_press_event(self, event):
+        if event.key() == Qt.Key_Delete:
+            self.remove_selected_videos()
+        else:
+            QTableWidget.keyPressEvent(self.table, event)
+
+    def show_context_menu(self, pos):
+        selected_rows = list(set(idx.row() for idx in self.table.selectedIndexes()))
+        if not selected_rows:
+            return
+
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #1E1E2E;
+                color: #CDD6F4;
+                border: 1px solid #45475A;
+                border-radius: 6px;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 6px 18px;
+                border-radius: 4px;
+            }
+            QMenu::item:selected {
+                background-color: #89B4FA;
+                color: #11111B;
+                font-weight: bold;
+            }
+        """)
+
+        remove_action = menu.addAction("🗑️ Remover da Lista (Del)")
+        remove_action.triggered.connect(self.remove_selected_videos)
+
+        if len(selected_rows) == 1:
+            row = selected_rows[0]
+            name_item = self.table.item(row, 1)
+            if name_item:
+                file_path = name_item.toolTip()
+                if file_path and os.path.exists(file_path):
+                    open_folder_action = menu.addAction("📂 Abrir Pasta do Vídeo")
+                    def _open():
+                        try:
+                            folder = os.path.dirname(os.path.abspath(file_path))
+                            os.startfile(folder)
+                        except Exception as e:
+                            print(f"Erro ao abrir pasta: {e}")
+                    open_folder_action.triggered.connect(_open)
+
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def add_video_files(self, file_paths):
+        existing_paths = {item["path"] for item in self.queue}
+        new_paths = []
+        for p in file_paths:
+            abs_p = os.path.abspath(p)
+            if abs_p not in existing_paths and abs_p not in new_paths:
+                if abs_p.lower().endswith(SUPPORTED_EXTENSIONS) and os.path.isfile(abs_p):
+                    new_paths.append(abs_p)
+
+        if not new_paths:
+            return
+
+        total_files = len(new_paths)
+        if total_files == 1:
+            self.add_video_file(new_paths[0])
+            self.status_label.setText("Adicionado 1 vídeo à fila.")
+            return
+
+        progress = QProgressDialog(
+            "Analisando metadados dos vídeos...",
+            "Cancelar",
+            0,
+            total_files,
+            self
+        )
+        progress.setWindowTitle("Carregando Vídeos na Lista")
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setValue(0)
+        progress.setStyleSheet("""
+            QProgressDialog {
+                background-color: #1E1E2E;
+                color: #CDD6F4;
+                border: 1px solid #45475A;
+                border-radius: 8px;
+            }
+            QLabel {
+                color: #CDD6F4;
+                font-size: 13px;
+                padding: 6px;
+            }
+            QPushButton {
+                background-color: #F38BA8;
+                color: #11111B;
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #EBA0AC;
+            }
+            QProgressBar {
+                border: 1px solid #45475A;
+                border-radius: 6px;
+                text-align: center;
+                background-color: #313244;
+                color: #11111B;
+                font-weight: bold;
+                height: 18px;
+            }
+            QProgressBar::chunk {
+                background-color: #89B4FA;
+                border-radius: 5px;
+            }
+        """)
+
+        added_count = 0
+        for i, file_path in enumerate(new_paths):
+            if progress.wasCanceled():
+                break
+
+            fname = os.path.basename(file_path)
+            disp_name = fname if len(fname) <= 35 else fname[:32] + "..."
+            progress.setLabelText(f"Lendo metadados: {i + 1} de {total_files} ({int(((i + 1) / total_files) * 100)}%)\nArquivo: {disp_name}")
+            progress.setValue(i + 1)
+            QApplication.processEvents()
+
+            self.add_video_file(file_path)
+            added_count += 1
+            QApplication.processEvents()
+
+        progress.close()
+        self.status_label.setText(f"✅ {added_count} vídeo(s) carregado(s) na fila com sucesso.")
+
     def add_files_dialog(self):
         ext_filter = "Vídeos (*" + " *".join(SUPPORTED_EXTENSIONS) + ")"
         files, _ = QFileDialog.getOpenFileNames(self, "Selecionar Vídeos", "", ext_filter)
         if files:
-            for f in files:
-                self.add_video_file(f)
+            self.add_video_files(files)
 
     def add_folder_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "Selecionar Pasta com Vídeos")
         if folder:
+            found = []
             for root, _, files in os.walk(folder):
                 for f in sorted(files):
                     if f.lower().endswith(SUPPORTED_EXTENSIONS):
-                        self.add_video_file(os.path.join(root, f))
+                        found.append(os.path.join(root, f))
+            if found:
+                self.add_video_files(found)
+            else:
+                QMessageBox.information(self, "Nenhum Vídeo Encontrado", "Nenhum arquivo de vídeo suportado foi encontrado nesta pasta.")
 
     def add_video_file(self, video_path):
         video_path = os.path.abspath(video_path)
@@ -544,8 +906,8 @@ class QueueTabWidget(QWidget):
         rows, cols = self.get_grid_dimensions()
 
         if self.mode == "mosaic_only":
-            img_format = "png" if "png" in self.img_fmt_combo.currentText().lower() else "jpg"
-            on_conflict = "number" if "numerar" in self.conflict_combo.currentText().lower() else "overwrite"
+            img_format = "png" if self.fmt_png_cb.isChecked() else "jpg"
+            on_conflict = "number" if self.conflict_number_cb.isChecked() else "overwrite"
             settings = {
                 "mode": "mosaic_only",
                 "rows": rows,
@@ -579,6 +941,7 @@ class QueueTabWidget(QWidget):
         self.cancel_btn.setEnabled(True)
         self.add_files_btn.setEnabled(False)
         self.add_folder_btn.setEnabled(False)
+        self.remove_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
         self.status_label.setText("Processando fila em segundo plano...")
 
@@ -686,6 +1049,7 @@ class QueueTabWidget(QWidget):
         self.cancel_btn.setEnabled(False)
         self.add_files_btn.setEnabled(True)
         self.add_folder_btn.setEnabled(True)
+        self.remove_btn.setEnabled(True)
         self.clear_btn.setEnabled(True)
         self.is_paused = False
         
@@ -740,30 +1104,28 @@ class QueueTabWidget(QWidget):
                 f"• {space_info}\n"
             ]
 
-        if error_list:
-            report_lines.append("⚠️ Itens com Erro ou Pulados:")
-            for err_file, err_reason in error_list:
-                clean_reason = err_reason if len(err_reason) <= 120 else err_reason[:117] + "..."
-                report_lines.append(f"  • {err_file}: {clean_reason}")
-
-        full_message = "\n".join(report_lines)
-        QMessageBox.information(self, "Resumo Geral da Fila", full_message)
+        summary_text = "\n".join(report_lines)
+        dialog = QueueSummaryDialog(self, summary_text, error_list)
+        dialog.exec()
 
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
+        found = []
         for url in event.mimeData().urls():
             file_path = url.toLocalFile()
             if os.path.isfile(file_path):
                 if file_path.lower().endswith(SUPPORTED_EXTENSIONS):
-                    self.add_video_file(file_path)
+                    found.append(file_path)
             elif os.path.isdir(file_path):
                 for root, _, files in os.walk(file_path):
                     for f in sorted(files):
                         if f.lower().endswith(SUPPORTED_EXTENSIONS):
-                            self.add_video_file(os.path.join(root, f))
+                            found.append(os.path.join(root, f))
+        if found:
+            self.add_video_files(found)
 
 
 class MainWindow(QMainWindow):
@@ -773,7 +1135,7 @@ class MainWindow(QMainWindow):
         self.resize(1180, 780)
         self.setMinimumSize(960, 640)
         
-        self.setStyleSheet(DARK_STYLESHEET)
+        self.setStyleSheet(get_app_stylesheet())
         
         icon_path = get_resource_path("icon.png")
         if os.path.exists(icon_path):

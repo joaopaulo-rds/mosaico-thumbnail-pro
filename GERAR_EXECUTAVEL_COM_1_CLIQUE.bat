@@ -11,7 +11,7 @@ py -m pip install -r requirements.txt
 
 echo.
 echo 2. Compilando o programa em arquivo .EXE com ICONE OFICIAL...
-py -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --clean main.py
+py -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --add-data "Roboto-BoldItalic.ttf;." --add-data "assets;assets" --clean main.py
 
 echo.
 echo ========================================================

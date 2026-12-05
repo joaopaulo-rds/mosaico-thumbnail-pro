@@ -68,7 +68,7 @@ Basta dar dois cliques no arquivo:
 
 ### Opção B (Via Terminal):
 ```powershell
-py -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --clean main.py
+py -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --add-data "Roboto-BoldItalic.ttf;." --add-data "assets;assets" --clean main.py
 ```
 
 O arquivo executável final com o ícone oficial será gerado em:

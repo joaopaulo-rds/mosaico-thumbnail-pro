@@ -91,7 +91,7 @@ Você pode compilar o projeto em um executável autônomo com ícone oficial:
 - **Opção 1 (1 Clique)**: Execute o arquivo `GERAR_EXECUTAVEL_COM_1_CLIQUE.bat`.
 - **Opção 2 (Terminal)**:
   ```powershell
-  python -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --clean main.py
+  python -m PyInstaller --noconfirm --onefile --windowed --name "MosaicoThumbnailPro_Portatil" --icon="icon.ico" --add-data "icon.png;." --add-data "Roboto-BoldItalic.ttf;." --add-data "assets;assets" --clean main.py
   ```
 
 O executável final será salvo na pasta `dist/MosaicoThumbnailPro_Portatil.exe`.

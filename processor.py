@@ -27,7 +27,8 @@ from utils import (
     get_optimal_ffmpeg_threads,
     refresh_windows_thumbnail_cache,
     get_free_disk_space_bytes,
-    cleanup_leftover_temp_files
+    cleanup_leftover_temp_files,
+    get_resource_path
 )
 
 def probe_video(video_path):
@@ -150,6 +151,14 @@ def get_unique_mosaic_path(base_dir, base_name, ext, on_conflict="overwrite"):
         counter += 1
 
 def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress_callback=None, cancel_checker=None, image_format="jpg", quality=95, progress_range=(0, 25)):
+    # Detecção automática de vídeo vertical (altura > largura):
+    # Se o vídeo for vertical e a grade tiver mais linhas que colunas,
+    # inverte automaticamente linhas e colunas para estender o mosaico na horizontal (Paisagem),
+    # mantendo exatamente o mesmo número total de miniaturas escolhido pelo usuário:
+    is_vertical = meta_info.get("height", 0) > meta_info.get("width", 0)
+    if is_vertical and rows > cols:
+        rows, cols = cols, rows
+
     total_frames = rows * cols
     duration = meta_info.get("duration", 0)
     
@@ -195,15 +204,31 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
         if not frame_files:
             raise RuntimeError("Não foi possível extrair quadros deste vídeo. Arquivo pode estar corrompido.")
 
-        thumb_width = 380
-        aspect_ratio = meta_info["height"] / meta_info["width"] if meta_info["width"] > 0 else 9 / 16
-        thumb_height = int(thumb_width * aspect_ratio)
+        aspect_ratio = meta_info["height"] / meta_info["width"] if meta_info.get("width", 0) > 0 else (16 / 9 if is_vertical else 9 / 16)
+        
+        if is_vertical:
+            # Em vídeos verticais (9:16), limitamos a altura para evitar mosaicos de 7000px de altura
+            thumb_height = 360
+            thumb_width = max(120, int(thumb_height / aspect_ratio))
+        else:
+            thumb_width = 380
+            thumb_height = max(120, int(thumb_width * aspect_ratio))
         
         padding = 12
         header_height = 135
         
-        canvas_width = (cols * thumb_width) + ((cols + 1) * padding)
-        canvas_height = header_height + (rows * thumb_height) + ((rows + 1) * padding)
+        calculated_width = (cols * thumb_width) + ((cols + 1) * padding)
+        calculated_height = header_height + (rows * thumb_height) + ((rows + 1) * padding)
+        
+        # GARANTIA ABSOLUTA DE FORMATO PAISAGEM (Largura > Altura):
+        if calculated_width <= calculated_height:
+            canvas_width = int(calculated_height * 1.15)
+            canvas_height = calculated_height
+        else:
+            canvas_width = calculated_width
+            canvas_height = calculated_height
+            
+        offset_x = (canvas_width - calculated_width) // 2
         
         canvas = Image.new("RGB", (canvas_width, canvas_height), color=(24, 27, 34))
         draw = ImageDraw.Draw(canvas)
@@ -211,11 +236,24 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
         try:
             font_title = ImageFont.truetype("arial.ttf", 29)
             font_info = ImageFont.truetype("arial.ttf", 20)
-            font_time = ImageFont.truetype("arial.ttf", 17)
         except IOError:
             font_title = ImageFont.load_default()
             font_info = ImageFont.load_default()
-            font_time = ImageFont.load_default()
+
+        # Tamanho do carimbo de tempo calculado proporcionalmente à altura da miniatura,
+        # garantindo visibilidade grande, nítida e idêntica tanto em vídeos verticais quanto horizontais:
+        target_font_size = max(31, int(thumb_height * 0.1455))
+        roboto_font_path = get_resource_path("Roboto-BoldItalic.ttf")
+        try:
+            if os.path.exists(roboto_font_path):
+                font_time = ImageFont.truetype(roboto_font_path, target_font_size)
+            else:
+                font_time = ImageFont.truetype("arialbi.ttf", target_font_size)
+        except IOError:
+            try:
+                font_time = ImageFont.truetype("arial.ttf", target_font_size)
+            except IOError:
+                font_time = ImageFont.load_default()
 
         filename = os.path.basename(video_path)
         size_str = format_bytes(meta_info["size"])
@@ -237,7 +275,7 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
             row_idx = idx // cols
             col_idx = idx % cols
             
-            x = padding + col_idx * (thumb_width + padding)
+            x = offset_x + padding + col_idx * (thumb_width + padding)
             y = header_height + padding + row_idx * (thumb_height + padding)
             
             with Image.open(f_path) as img:
@@ -251,14 +289,21 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
             tw = bbox[2] - bbox[0]
             th = bbox[3] - bbox[1]
             
-            box_px = 7
-            box_x1 = x + thumb_width - tw - (box_px * 2) - 6
-            box_y1 = y + thumb_height - th - (box_px * 2) - 6
-            box_x2 = x + thumb_width - 6
-            box_y2 = y + thumb_height - 6
+            # Carimbo de tempo posicionado no canto inferior direito, branco com contorno preto e SEM fundo preto
+            margin_right = 8
+            margin_bottom = 8
+            ts_x = x + thumb_width - tw - bbox[0] - margin_right
+            ts_y = y + thumb_height - th - bbox[1] - margin_bottom
             
-            draw.rectangle([(box_x1, box_y1), (box_x2, box_y2)], fill=(0, 0, 0))
-            draw.text((box_x1 + box_px, box_y1 + box_px - 2), ts_text, fill=(255, 255, 255), font=font_time)
+            stroke_w = max(2, int(target_font_size * 0.07))
+            draw.text(
+                (ts_x, ts_y),
+                ts_text,
+                fill=(255, 255, 255),
+                font=font_time,
+                stroke_width=stroke_w,
+                stroke_fill=(0, 0, 0)
+            )
             
             if progress_callback:
                 progress_pct = p_start + p_extract + int(((idx + 1) / total_frames) * p_stitch)
@@ -686,6 +731,7 @@ class WorkerThread(QThread):
             self.item_progress.emit(video_path, 2, "Iniciando análise...", est_item_eta, est_queue_eta, item_num, total_items)
             
             mosaic_target_path = None
+            temp_cover_path = None
             try:
                 meta_info = probe_video(video_path)
                 initial_size = meta_info.get("size", os.path.getsize(video_path))
@@ -746,11 +792,17 @@ class WorkerThread(QThread):
                 # ==============================================================
                 # MODO 2: CONVERSÃO DE VÍDEO (MP4 OU MKV) COM CAPA EMBUTIDA
                 # ==============================================================
-                mosaic_target_path = os.path.join(target_dir, f"{base_name}_mosaico.jpg")
+                # Para evitar qualquer conflito ou exclusão indevida de mosaicos
+                # criados pelo usuário na aba 'Apenas Imagem Mosaico', a imagem
+                # da capa embutida é SEMPRE gerada em diretório temporário (%TEMP%):
+                temp_cover_path = os.path.join(
+                    tempfile.gettempdir(),
+                    f"cover_emb_{int(time.time())}_{os.getpid()}_{idx_item}.jpg"
+                )
                 
                 generate_mosaic(
                     video_path=video_path,
-                    output_jpg_path=mosaic_target_path,
+                    output_jpg_path=temp_cover_path,
                     rows=rows,
                     cols=cols,
                     meta_info=meta_info,
@@ -761,13 +813,26 @@ class WorkerThread(QThread):
                     progress_range=(0, 25)
                 )
                 
+                # Se o usuário marcou para salvar uma cópia do mosaico junto ao vídeo:
+                if save_mosaic_separately:
+                    user_mosaic_path = os.path.join(target_dir, f"{base_name}_mosaico.jpg")
+                    try:
+                        shutil.copy2(temp_cover_path, user_mosaic_path)
+                    except Exception as e:
+                        print(f"Aviso ao salvar cópia avulsa do mosaico: {e}")
+                
                 chk_status = self.check_pause_or_cancel()
                 if chk_status == "cancel":
+                    if temp_cover_path and os.path.exists(temp_cover_path):
+                        try:
+                            os.remove(temp_cover_path)
+                        except Exception:
+                            pass
                     break
                 elif chk_status == "skip":
-                    if not save_mosaic_separately and mosaic_target_path and os.path.exists(mosaic_target_path):
+                    if temp_cover_path and os.path.exists(temp_cover_path):
                         try:
-                            os.remove(mosaic_target_path)
+                            os.remove(temp_cover_path)
                         except Exception:
                             pass
                     self.item_finished.emit(video_path, False, "⏭️ Pulado")
@@ -776,7 +841,7 @@ class WorkerThread(QThread):
                 target_fmt = "mkv" if mode == "mkv" else "mp4"
                 final_video_path = embed_cover_and_process_video(
                     video_path=video_path,
-                    mosaic_jpg_path=mosaic_target_path,
+                    mosaic_jpg_path=temp_cover_path,
                     meta_info=meta_info,
                     compress=compress,
                     progress_callback=progress_cb,
@@ -785,9 +850,10 @@ class WorkerThread(QThread):
                     target_format=target_fmt
                 )
                 
-                if not save_mosaic_separately and mosaic_target_path and os.path.exists(mosaic_target_path):
+                # Limpa a capa temporária em %TEMP%. NUNCA toca na pasta do vídeo!
+                if temp_cover_path and os.path.exists(temp_cover_path):
                     try:
-                        os.remove(mosaic_target_path)
+                        os.remove(temp_cover_path)
                     except Exception:
                         pass
                         
@@ -802,17 +868,27 @@ class WorkerThread(QThread):
                 self.item_finished.emit(final_video_path, True, f"Concluído com sucesso ({target_fmt.upper()})")
                 
             except InterruptedError:
+                if temp_cover_path and os.path.exists(temp_cover_path):
+                    try:
+                        os.remove(temp_cover_path)
+                    except Exception:
+                        pass
                 self.item_finished.emit(video_path, False, "Cancelado")
                 break
             except VideoSkippedException:
-                if not save_mosaic_separately and mosaic_target_path and os.path.exists(mosaic_target_path):
+                if temp_cover_path and os.path.exists(temp_cover_path):
                     try:
-                        os.remove(mosaic_target_path)
+                        os.remove(temp_cover_path)
                     except Exception:
                         pass
                 self.item_finished.emit(video_path, False, "⏭️ Pulado")
                 continue
             except Exception as e:
+                if temp_cover_path and os.path.exists(temp_cover_path):
+                    try:
+                        os.remove(temp_cover_path)
+                    except Exception:
+                        pass
                 error_count += 1
                 error_list.append((os.path.basename(video_path), str(e)))
                 self.item_finished.emit(video_path, False, str(e))

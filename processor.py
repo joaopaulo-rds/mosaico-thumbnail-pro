@@ -20,6 +20,10 @@ from utils import (
     restore_file_dates,
     format_bytes,
     format_seconds,
+    get_performance_profile,
+    get_process_creation_flags,
+    apply_process_priority,
+    detect_hardware_encoder,
     get_low_priority_creation_flags,
     apply_low_priority_to_current_process,
     get_ffmpeg_cmd,
@@ -30,6 +34,7 @@ from utils import (
     cleanup_leftover_temp_files,
     get_resource_path
 )
+from i18n import t
 
 def probe_video(video_path):
     flags = get_low_priority_creation_flags()
@@ -71,8 +76,8 @@ def probe_video(video_path):
         
         width = 0
         height = 0
-        vcodec = "Desconhecido"
-        acodec = "Nenhum"
+        vcodec = t("unknown")
+        acodec = t("none")
         
         for stream in data.get("streams", []):
             codec_type = stream.get("codec_type")
@@ -80,7 +85,7 @@ def probe_video(video_path):
                 width = int(stream.get("width", 0))
                 height = int(stream.get("height", 0))
                 vcodec = stream.get("codec_name", "h264").upper()
-            elif codec_type == "audio" and acodec == "Nenhum":
+            elif codec_type == "audio" and acodec == t("none"):
                 acodec = stream.get("codec_name", "aac").upper()
                 
         return {
@@ -150,7 +155,7 @@ def get_unique_mosaic_path(base_dir, base_name, ext, on_conflict="overwrite"):
             return candidate
         counter += 1
 
-def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress_callback=None, cancel_checker=None, image_format="jpg", quality=95, progress_range=(0, 25)):
+def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress_callback=None, cancel_checker=None, image_format="jpg", quality=95, progress_range=(0, 25), speed_mode="normal"):
     # Detecção automática de vídeo vertical (altura > largura):
     # Se o vídeo for vertical e a grade tiver mais linhas que colunas,
     # inverte automaticamente linhas e colunas para estender o mosaico na horizontal (Paisagem),
@@ -168,8 +173,9 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
     interval = duration / (total_frames + 1)
     timestamps = [(i + 1) * interval for i in range(total_frames)]
     
+    profile = get_performance_profile(speed_mode)
     temp_dir = tempfile.mkdtemp(prefix="thumb_frames_")
-    flags = get_low_priority_creation_flags()
+    flags = get_process_creation_flags(profile["priority_class"])
     
     p_start, p_end = progress_range
     p_span = max(1, p_end - p_start)
@@ -185,12 +191,12 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
         frame_results = [None] * total_frames
         completed_count = 0
         
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with ThreadPoolExecutor(max_workers=profile["mosaic_workers"]) as executor:
             future_to_idx = {executor.submit(_extract_frame_task, t): t[0] for t in tasks}
             for future in as_completed(future_to_idx):
                 if cancel_checker and cancel_checker():
                     executor.shutdown(wait=False, cancel_futures=True)
-                    raise InterruptedError("Operação cancelada pelo usuário.")
+                    raise InterruptedError(t("err_cancelled"))
                 res = future.result()
                 if res:
                     idx, f_path, ts = res
@@ -198,11 +204,11 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
                 completed_count += 1
                 if progress_callback:
                     pct = p_start + int((completed_count / total_frames) * p_extract)
-                    progress_callback(pct, f"Capturando quadros {completed_count}/{total_frames}")
+                    progress_callback(pct, t("proc_extracting", curr=completed_count, total=total_frames))
 
         frame_files = [f for f in frame_results if f is not None]
         if not frame_files:
-            raise RuntimeError("Não foi possível extrair quadros deste vídeo. Arquivo pode estar corrompido.")
+            raise RuntimeError(t("err_no_frames"))
 
         aspect_ratio = meta_info["height"] / meta_info["width"] if meta_info.get("width", 0) > 0 else (16 / 9 if is_vertical else 9 / 16)
         
@@ -259,18 +265,17 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
         size_str = format_bytes(meta_info["size"])
         duration_str = format_seconds(meta_info["duration"])
         res_str = f'{meta_info["width"]}x{meta_info["height"]}'
-        codecs_str = f'Vídeo: {meta_info["vcodec"]} | Áudio: {meta_info["acodec"]}'
         
         draw.rectangle([(0, 0), (canvas_width, header_height)], fill=(32, 36, 46))
         draw.line([(0, header_height), (canvas_width, header_height)], fill=(50, 56, 70), width=2)
         
-        draw.text((padding, 15), f"Arquivo: {filename}", fill=(255, 255, 255), font=font_title)
-        draw.text((padding, 56), f"Tamanho: {size_str}  |  Duração: {duration_str}  |  Resolução: {res_str}", fill=(180, 190, 205), font=font_info)
-        draw.text((padding, 92), f"Formatos / Codecs: {codecs_str}", fill=(140, 150, 165), font=font_info)
+        draw.text((padding, 15), t("mosaic_file", name=filename), fill=(255, 255, 255), font=font_title)
+        draw.text((padding, 56), t("mosaic_info", size=size_str, dur=duration_str, res=res_str), fill=(180, 190, 205), font=font_info)
+        draw.text((padding, 92), t("mosaic_codecs", vcodec=meta_info["vcodec"], acodec=meta_info["acodec"]), fill=(140, 150, 165), font=font_info)
 
         for idx, (f_path, ts) in enumerate(frame_files):
             if cancel_checker and cancel_checker():
-                raise InterruptedError("Operação cancelada pelo usuário.")
+                raise InterruptedError(t("err_cancelled"))
                 
             row_idx = idx // cols
             col_idx = idx % cols
@@ -307,7 +312,7 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
             
             if progress_callback:
                 progress_pct = p_start + p_extract + int(((idx + 1) / total_frames) * p_stitch)
-                progress_callback(progress_pct, f"Montando mosaico {idx+1}/{total_frames}")
+                progress_callback(progress_pct, t("proc_stitching", curr=idx + 1, total=total_frames))
 
         clean_fmt = str(image_format).lower().replace(".", "").strip()
         if clean_fmt == "png":
@@ -323,7 +328,7 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
 def _clean_ffmpeg_error(raw_stderr: str) -> str:
     """Extrai apenas as linhas finais e relevantes do log do FFmpeg, removendo o cabeçalho técnico de compilação."""
     if not raw_stderr:
-        return "Erro desconhecido retornado pelo motor FFmpeg."
+        return t("err_ffmpeg_unknown")
     lines = [line.strip() for line in raw_stderr.splitlines() if line.strip()]
     meaningful = [
         l for l in lines
@@ -354,11 +359,52 @@ def _kill_process_tree(process):
     except Exception:
         pass
 
-def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, compress=False, progress_callback=None, cancel_checker=None, process_holder=None, target_format="mp4"):
+def compute_scale_filter(width, height, max_resolution="original"):
+    """
+    Calcula o filtro de escala seguro apenas quando o lado menor do vídeo excede
+    o limite escolhido (preserva proporção e funciona tanto em vídeos horizontais quanto verticais).
+    Retorna None se não for necessário redimensionar.
+    """
+    res = str(max_resolution or "original").lower().strip()
+    max_dim = 1080 if res == "1080p" else (720 if res == "720p" else 0)
+    if not max_dim or width <= 0 or height <= 0:
+        return None
+    short_side = min(width, height)
+    if short_side <= max_dim:
+        return None
+    if width >= height:
+        return f"scale=-2:{max_dim}"
+    return f"scale={max_dim}:-2"
+
+
+def embed_cover_and_process_video(
+    video_path, mosaic_jpg_path, meta_info=None, compress=None,
+    progress_callback=None, cancel_checker=None, process_holder=None,
+    target_format="mp4", speed_mode="normal", use_gpu=False, hw_encoder=None,
+    compression_level="balanced", video_codec="h264", max_resolution="original",
+    hw_encoders=None
+):
     total_duration = meta_info.get("duration", 0) if meta_info else 0
     is_already_compressed = meta_info.get("is_already_compressed", False) if meta_info else False
     atime, mtime = get_file_dates(video_path)
     
+    if compress is not None and compression_level == "balanced":
+        compression_level = "balanced" if compress else "off"
+    compression_level = str(compression_level or "balanced").lower().strip()
+    if compression_level not in ("off", "balanced", "strong", "max"):
+        compression_level = "balanced"
+
+    video_codec = str(video_codec or "h264").lower().strip()
+    if video_codec not in ("h264", "h265"):
+        video_codec = "h264"
+
+    max_resolution = str(max_resolution or "original").lower().strip()
+    if max_resolution not in ("original", "1080p", "720p"):
+        max_resolution = "original"
+
+    if hw_encoders is None and hw_encoder:
+        hw_encoders = {"h264": hw_encoder, "h265": None}
+
     target_format = target_format.lower().strip()
     target_ext = f".{target_format}"
     fmt_upper = target_format.upper()
@@ -373,15 +419,36 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
     
     if free_disk < required_space:
         raise RuntimeError(
-            f"Espaço insuficiente no HD ({format_bytes(free_disk)} livres). "
-            f"Necessário pelo menos {format_bytes(required_space)} para processar este vídeo de forma segura."
+            t("err_disk_space", free=format_bytes(free_disk), req=format_bytes(required_space))
         )
     
     temp_output = os.path.join(dir_name, f"temp_{int(time.time())}_{base_name}{target_ext}")
     final_video_path = os.path.join(dir_name, f"{base_name}{target_ext}")
     
-    flags = get_low_priority_creation_flags()
-    threads = get_optimal_ffmpeg_threads()
+    width = meta_info.get("width", 0) if meta_info else 0
+    height = meta_info.get("height", 0) if meta_info else 0
+    vf_scale = compute_scale_filter(width, height, max_resolution)
+    needs_scale = vf_scale is not None
+
+    cur_vcodec = str(meta_info.get("vcodec", "")).lower() if meta_info else ""
+    codec_matches = (
+        cur_vcodec in ("hevc", "h265") if video_codec == "h265"
+        else cur_vcodec in ("h264", "avc", "avc1")
+    )
+    can_copy = (
+        is_target_format
+        and not needs_scale
+        and (
+            compression_level == "off"
+            or (is_already_compressed and codec_matches and compression_level == "balanced")
+        )
+    )
+
+    profile = get_performance_profile(speed_mode)
+    flags = get_process_creation_flags(profile["priority_class"])
+    threads = profile["ffmpeg_threads"]
+    selected_hw = (hw_encoders or {}).get(video_codec)
+    effective_gpu_enc = selected_hw if (use_gpu and profile["allow_gpu"] and selected_hw) else None
     
     stderr_log_path = os.path.join(tempfile.gettempdir(), f"ffmpeg_log_{int(time.time())}.txt")
     
@@ -421,20 +488,98 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
             cmd.extend(["-metadata", "comment=MosaicoThumbnailPro_Compressed"])
             cmd.extend(["-threads", str(threads)])
         
-        if is_target_format and (is_already_compressed or not compress):
+        if can_copy:
             cmd.extend(["-c:v:0", "copy", "-c:a", "copy"])
             if progress_callback:
-                progress_callback(30, f"Vídeo já comprimido anteriormente! Copiando para {fmt_upper} ultra-rápido...")
+                progress_callback(30, t("proc_fast_copy_start", fmt=fmt_upper))
         else:
-            crf_val = "24" if compress else "22"
-            cmd.extend([
-                "-c:v:0", "libx264",
-                "-crf", crf_val,
-                "-preset", "superfast",
-                "-fps_mode", "vfr",
-                "-c:a", "aac",
-                "-af", "aresample=async=1"
-            ])
+            if needs_scale:
+                cmd.extend(["-filter:v:0", vf_scale])
+
+            if effective_gpu_enc in ("h264_nvenc", "hevc_nvenc"):
+                nv_map = {
+                    "h264": {"off": ("p4", "22"), "balanced": ("p4", "26"), "strong": ("p6", "28"), "max": ("p7", "31")},
+                    "h265": {"off": ("p4", "24"), "balanced": ("p4", "28"), "strong": ("p6", "30"), "max": ("p7", "33")},
+                }
+                preset, cq = nv_map[video_codec][compression_level]
+                cmd.extend([
+                    "-c:v:0", effective_gpu_enc,
+                    "-preset", preset,
+                    "-cq", cq,
+                    "-b:v:0", "0",
+                    "-pix_fmt", "yuv420p",
+                    "-fps_mode", "vfr",
+                    "-c:a", "aac",
+                    "-af", "aresample=async=1"
+                ])
+            elif effective_gpu_enc in ("h264_qsv", "hevc_qsv"):
+                qsv_map = {
+                    "h264": {"off": "22", "balanced": "26", "strong": "28", "max": "31"},
+                    "h265": {"off": "24", "balanced": "28", "strong": "30", "max": "33"},
+                }
+                q_val = qsv_map[video_codec][compression_level]
+                cmd.extend([
+                    "-c:v:0", effective_gpu_enc,
+                    "-global_quality", q_val,
+                    "-pix_fmt", "yuv420p",
+                    "-fps_mode", "vfr",
+                    "-c:a", "aac",
+                    "-af", "aresample=async=1"
+                ])
+            elif effective_gpu_enc in ("h264_amf", "hevc_amf"):
+                amf_map = {
+                    "h264": {"off": ("balanced", "22"), "balanced": ("speed", "26"), "strong": ("balanced", "28"), "max": ("quality", "31")},
+                    "h265": {"off": ("balanced", "24"), "balanced": ("speed", "28"), "strong": ("balanced", "30"), "max": ("quality", "33")},
+                }
+                qual, qp_val = amf_map[video_codec][compression_level]
+                cmd.extend([
+                    "-c:v:0", effective_gpu_enc,
+                    "-quality", qual,
+                    "-rc", "cqp",
+                    "-qp_i", qp_val,
+                    "-qp_p", qp_val,
+                    "-pix_fmt", "yuv420p",
+                    "-fps_mode", "vfr",
+                    "-c:a", "aac",
+                    "-af", "aresample=async=1"
+                ])
+            elif video_codec == "h265":
+                x265_map = {
+                    "off": ("fast", "22"),
+                    "balanced": ("fast", "26"),
+                    "strong": ("medium", "28"),
+                    "max": ("medium", "30"),
+                }
+                preset, crf_val = x265_map[compression_level]
+                cmd.extend([
+                    "-c:v:0", "libx265",
+                    "-crf", crf_val,
+                    "-preset", preset,
+                    "-pix_fmt", "yuv420p",
+                    "-fps_mode", "vfr",
+                    "-c:a", "aac",
+                    "-af", "aresample=async=1"
+                ])
+            else:
+                x264_map = {
+                    "off": ("superfast", "20"),
+                    "balanced": ("superfast", "24"),
+                    "strong": ("fast", "26"),
+                    "max": ("medium", "28"),
+                }
+                preset, crf_val = x264_map[compression_level]
+                cmd.extend([
+                    "-c:v:0", "libx264",
+                    "-crf", crf_val,
+                    "-preset", preset,
+                    "-pix_fmt", "yuv420p",
+                    "-fps_mode", "vfr",
+                    "-c:a", "aac",
+                    "-af", "aresample=async=1"
+                ])
+
+            if target_format == "mp4" and video_codec == "h265":
+                cmd.extend(["-tag:v:0", "hvc1"])
                 
         cmd.append(temp_output)
         
@@ -485,10 +630,10 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
                     check_res = cancel_checker()
                     if check_res == "cancel" or check_res is True:
                         _kill_process_tree(process)
-                        raise InterruptedError("Operação cancelada pelo usuário.")
+                        raise InterruptedError(t("err_cancelled"))
                     elif check_res == "skip":
                         _kill_process_tree(process)
-                        raise VideoSkippedException("Vídeo pulado pelo usuário.")
+                        raise VideoSkippedException(t("err_skipped"))
                         
                     # Se cancel_checker demorou mais de 0.5s (ex: usuário pausou o app),
                     # reseta os relógios para não disparar o watchdog indevidamente ao despausar:
@@ -536,7 +681,7 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
                             if progress_callback:
                                 speed_disp = f"{speed_val:.1f}x"
                                 pct_disp = int(enc_ratio * 100)
-                                status_msg = "Processando Capa (Rápido)" if (is_target_format and is_already_compressed) else f"Convertendo para {fmt_upper} ({pct_disp}% - Vel. {speed_disp})"
+                                status_msg = t("proc_fast_copy") if (is_target_format and is_already_compressed) else t("proc_converting", fmt=fmt_upper, pct=pct_disp, speed=speed_disp)
                                 progress_callback(pct, status_msg, item_eta)
                 else:
                     if ret_code is not None and stdout_queue.empty():
@@ -546,9 +691,7 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
                 # 1. Se o FFmpeg parar de responder por completo (silêncio total no pipe por > 25s)
                 if (curr_clock - last_heartbeat_time) > 25:
                     _kill_process_tree(process)
-                    raise RuntimeError(
-                        "Vídeo corrompido: FFmpeg travou e parou de responder por mais de 25s (Silêncio total). Abortado automaticamente para proteger a fila."
-                    )
+                    raise RuntimeError(t("err_watchdog_silence"))
 
                 # 2. Se a cada janela de 20s o vídeo avançar menos de 800ms de duração E velocidade for < 0.2x:
                 if (curr_clock - last_window_time) >= CHECK_WINDOW_SECONDS:
@@ -556,24 +699,49 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
                     if video_advanced_us < 800000 and speed_val < 0.2:
                         _kill_process_tree(process)
                         raise RuntimeError(
-                            f"Vídeo corrompido: velocidade travada em {speed_val:.2f}x (vídeo não avança há {CHECK_WINDOW_SECONDS}s). Abortado automaticamente para proteger a fila."
+                            t("err_watchdog_stalled", speed=speed_val, secs=CHECK_WINDOW_SECONDS)
                         )
                     last_window_time = curr_clock
                     last_window_out_time_us = out_time_us
             
         if process.returncode != 0:
+            if effective_gpu_enc:
+                # Fallback automático para CPU (libx264) se o encoder da GPU falhar neste arquivo
+                print(f"Aviso: falha ao usar GPU ({effective_gpu_enc}) em {video_path}. Tentando novamente via CPU...")
+                if os.path.exists(temp_output):
+                    try:
+                        os.remove(temp_output)
+                    except Exception:
+                        pass
+                return embed_cover_and_process_video(
+                    video_path=video_path,
+                    mosaic_jpg_path=mosaic_jpg_path,
+                    meta_info=meta_info,
+                    compress=None,
+                    progress_callback=progress_callback,
+                    cancel_checker=cancel_checker,
+                    process_holder=process_holder,
+                    target_format=target_format,
+                    speed_mode=speed_mode,
+                    use_gpu=False,
+                    hw_encoder=None,
+                    compression_level=compression_level,
+                    video_codec=video_codec,
+                    max_resolution=max_resolution,
+                    hw_encoders=None,
+                )
             stderr_out = ""
             if os.path.exists(stderr_log_path):
                 with open(stderr_log_path, "r", encoding="utf-8", errors="ignore") as log_file:
                     stderr_out = log_file.read()
             clean_err = _clean_ffmpeg_error(stderr_out)
-            raise RuntimeError(f"Erro no FFmpeg ao converter/embutir capa:\n{clean_err}")
+            raise RuntimeError(t("err_ffmpeg_convert", err=clean_err))
 
         if not os.path.exists(temp_output) or os.path.getsize(temp_output) == 0:
-            raise RuntimeError(f"O arquivo temporário {fmt_upper} não foi gerado pelo FFmpeg.")
+            raise RuntimeError(t("err_temp_missing", fmt=fmt_upper))
 
         if progress_callback:
-            progress_callback(95, f"Finalizando arquivo {fmt_upper} e restaurando datas...", 1)
+            progress_callback(95, t("proc_finalizing", fmt=fmt_upper), 1)
 
         if not is_target_format and os.path.exists(video_path) and os.path.abspath(video_path) != os.path.abspath(final_video_path):
             try:
@@ -590,7 +758,7 @@ def embed_cover_and_process_video(video_path, mosaic_jpg_path, meta_info=None, c
         refresh_windows_thumbnail_cache(final_video_path)
         
         if progress_callback:
-            progress_callback(100, "Concluído com sucesso!", 0)
+            progress_callback(100, t("proc_done"), 0)
 
         return final_video_path
         
@@ -625,8 +793,39 @@ class WorkerThread(QThread):
         self.is_cancelled = False
         self.is_skipped = False
         self.current_process = None
+        self.speed_mode = settings.get("speed_mode", "normal")
+        self.use_gpu = bool(settings.get("use_gpu", False))
+        raw_hw_encoders = settings.get("hw_encoders", None)
+        if isinstance(raw_hw_encoders, dict):
+            self.hw_encoders = dict(raw_hw_encoders)
+        else:
+            single_hw = settings.get("hw_encoder", None)
+            self.hw_encoders = {"h264": single_hw, "h265": None}
         self.mutex = QMutex()
         self.pause_condition = QWaitCondition()
+
+    def update_performance_settings(self, speed_mode, use_gpu, hw_encoders=None):
+        self.mutex.lock()
+        self.speed_mode = str(speed_mode or "normal").lower().strip()
+        self.use_gpu = bool(use_gpu)
+        if isinstance(hw_encoders, dict):
+            self.hw_encoders = dict(hw_encoders)
+        elif hw_encoders is not None:
+            self.hw_encoders = {"h264": hw_encoders, "h265": None}
+        proc = self.current_process
+        cur_speed = self.speed_mode
+        self.mutex.unlock()
+
+        profile = get_performance_profile(cur_speed)
+        apply_process_priority(profile["priority_class"])
+        if proc and proc.poll() is None:
+            apply_process_priority(profile["priority_class"], pid=proc.pid)
+
+    def get_performance_settings(self):
+        self.mutex.lock()
+        res = (self.speed_mode, self.use_gpu, dict(self.hw_encoders))
+        self.mutex.unlock()
+        return res
 
     def set_current_process(self, proc):
         self.mutex.lock()
@@ -687,6 +886,9 @@ class WorkerThread(QThread):
         rows = self.settings.get("rows", 6)
         cols = self.settings.get("cols", 4)
         compress = self.settings.get("compress", True)
+        compression_level = self.settings.get("compression_level", "balanced" if compress else "off")
+        video_codec = self.settings.get("video_codec", "h264")
+        max_resolution = self.settings.get("max_resolution", "original")
         save_mosaic_separately = self.settings.get("save_mosaic", False)
         custom_mosaic_dir = self.settings.get("mosaic_dir", None)
         image_fmt = self.settings.get("image_format", "jpg").lower()
@@ -716,8 +918,12 @@ class WorkerThread(QThread):
             if chk_status == "cancel":
                 break
             elif chk_status == "skip":
-                self.item_finished.emit(video_path, False, "⏭️ Pulado")
+                self.item_finished.emit(video_path, False, t("status_skipped"))
                 continue
+
+            cur_speed, cur_gpu, cur_hw = self.get_performance_settings()
+            cur_profile = get_performance_profile(cur_speed)
+            apply_process_priority(cur_profile["priority_class"])
                 
             item_start_time = time.time()
             self.item_started.emit(video_path)
@@ -728,7 +934,7 @@ class WorkerThread(QThread):
             est_item_eta = int(avg_time)
             est_queue_eta = int(avg_time * items_remaining)
             
-            self.item_progress.emit(video_path, 2, "Iniciando análise...", est_item_eta, est_queue_eta, item_num, total_items)
+            self.item_progress.emit(video_path, 2, t("proc_analyzing"), est_item_eta, est_queue_eta, item_num, total_items)
             
             mosaic_target_path = None
             temp_cover_path = None
@@ -740,7 +946,7 @@ class WorkerThread(QThread):
                 if chk_status == "cancel":
                     break
                 elif chk_status == "skip":
-                    self.item_finished.emit(video_path, False, "⏭️ Pulado")
+                    self.item_finished.emit(video_path, False, t("status_skipped"))
                     continue
                     
                 dir_name, full_name = os.path.split(video_path)
@@ -779,14 +985,15 @@ class WorkerThread(QThread):
                         cancel_checker=lambda: self.check_pause_or_cancel() != "continue",
                         image_format=image_fmt,
                         quality=quality,
-                        progress_range=(5, 95)
+                        progress_range=(5, 95),
+                        speed_mode=cur_speed
                     )
                     
-                    progress_cb(100, "Mosaico gerado com sucesso!", 0)
+                    progress_cb(100, t("proc_done_mosaic"), 0)
                     success_count += 1
                     item_duration = time.time() - item_start_time
                     completed_times.append(item_duration)
-                    self.item_finished.emit(mosaic_target_path, True, "Mosaico gerado com sucesso")
+                    self.item_finished.emit(mosaic_target_path, True, t("proc_done_mosaic"))
                     continue
 
                 # ==============================================================
@@ -810,7 +1017,8 @@ class WorkerThread(QThread):
                     cancel_checker=lambda: self.check_pause_or_cancel() != "continue",
                     image_format="jpg",
                     quality=92,
-                    progress_range=(0, 25)
+                    progress_range=(0, 25),
+                    speed_mode=cur_speed
                 )
                 
                 # Se o usuário marcou para salvar uma cópia do mosaico junto ao vídeo:
@@ -835,7 +1043,7 @@ class WorkerThread(QThread):
                             os.remove(temp_cover_path)
                         except Exception:
                             pass
-                    self.item_finished.emit(video_path, False, "⏭️ Pulado")
+                    self.item_finished.emit(video_path, False, t("status_skipped"))
                     continue
                     
                 target_fmt = "mkv" if mode == "mkv" else "mp4"
@@ -843,11 +1051,18 @@ class WorkerThread(QThread):
                     video_path=video_path,
                     mosaic_jpg_path=temp_cover_path,
                     meta_info=meta_info,
-                    compress=compress,
+                    compress=None,
                     progress_callback=progress_cb,
                     cancel_checker=self.check_pause_or_cancel,
                     process_holder=self.set_current_process,
-                    target_format=target_fmt
+                    target_format=target_fmt,
+                    speed_mode=cur_speed,
+                    use_gpu=cur_gpu,
+                    hw_encoder=None,
+                    compression_level=compression_level,
+                    video_codec=video_codec,
+                    max_resolution=max_resolution,
+                    hw_encoders=cur_hw
                 )
                 
                 # Limpa a capa temporária em %TEMP%. NUNCA toca na pasta do vídeo!
@@ -865,7 +1080,7 @@ class WorkerThread(QThread):
                 item_duration = time.time() - item_start_time
                 completed_times.append(item_duration)
                 
-                self.item_finished.emit(final_video_path, True, f"Concluído com sucesso ({target_fmt.upper()})")
+                self.item_finished.emit(final_video_path, True, t("proc_done_fmt", fmt=target_fmt.upper()))
                 
             except InterruptedError:
                 if temp_cover_path and os.path.exists(temp_cover_path):
@@ -873,7 +1088,7 @@ class WorkerThread(QThread):
                         os.remove(temp_cover_path)
                     except Exception:
                         pass
-                self.item_finished.emit(video_path, False, "Cancelado")
+                self.item_finished.emit(video_path, False, t("status_cancelled"))
                 break
             except VideoSkippedException:
                 if temp_cover_path and os.path.exists(temp_cover_path):
@@ -881,7 +1096,7 @@ class WorkerThread(QThread):
                         os.remove(temp_cover_path)
                     except Exception:
                         pass
-                self.item_finished.emit(video_path, False, "⏭️ Pulado")
+                self.item_finished.emit(video_path, False, t("status_skipped"))
                 continue
             except Exception as e:
                 if temp_cover_path and os.path.exists(temp_cover_path):
@@ -901,7 +1116,8 @@ class WorkerThread(QThread):
             "total_elapsed_sec": int(time.time() - queue_start_time),
             "total_initial_bytes": total_initial_bytes,
             "total_final_bytes": total_final_bytes,
-            "error_list": error_list
+            "error_list": error_list,
+            "was_cancelled": bool(self.is_cancelled)
         }
         
         self.queue_completed.emit(summary_data)

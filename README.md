@@ -35,9 +35,13 @@ Para gerar os mosaicos de fotos em alta performance, o aplicativo utiliza o pode
 ## ✨ Funcionalidades
 
 - 📑 **Sistema com 3 Modos / Abas Independentes**:
-  - 🎬 **Converter para MP4**: Conversão otimizada (H.264/AAC) com a capa mosaico embutida no arquivo.
-  - 🎞️ **Converter para MKV**: Conversão Matroska com anexo oficial de capa (`cover.jpg` mime `image/jpeg`).
+  - 🎬 **Converter para MP4**: Conversão otimizada (H.264 / H.265 / AAC) com a capa mosaico embutida no arquivo.
+  - 🎞️ **Converter para MKV**: Conversão Matroska (H.264 / H.265 / AAC) com anexo oficial de capa (`cover.jpg` mime `image/jpeg`).
   - 🖼️ **Apenas Imagem Mosaico**: Geração ultra-rápida de folhas de contato (JPG ou PNG com qualidade ajustável) sem alterar os arquivos de vídeo.
+- 🌍 **Suporte a Múltiplos Idiomas (i18n)**: Interface traduzida para 7 idiomas (Português BR, English, Español, Français, Italiano, Deutsch e Русский) com seleção por bandeiras.
+- 🚀 **Aceleração por GPU e Perfis de Desempenho**: Detecção automática de encoders de hardware (com fallback automático para CPU) e controle de velocidade/prioridade do processo.
+- 📐 **Redimensionamento e Grades Flexíveis**: Ajuste de resolução máxima e diversos formatos de grade (além de adaptação automática para vídeos verticais).
+- ⏰ **Ações Pós-Conclusão**: Contagem regressiva e execução automática de ações do sistema ao finalizar a fila de processamento.
 - 🎨 **Interface Moderna (Dark Mode)**: Construída em PySide6 (Qt) com visual Dark moderno, limpo e responsivo.
 - 📂 **Arrastar e Soltar (Drag & Drop)**: Adicione vídeos individuais ou pastas inteiras com facilidade.
 - ⚡ **Processamento Rápido em Segundo Plano**: Extração paralela de quadros e renderização sem congelar a interface.
@@ -107,8 +111,11 @@ O executável final será salvo na pasta `dist/MosaicoThumbnailPro_Portatil.exe`
 ├── gui.py                           # Interface gráfica (PySide6)
 ├── processor.py                     # Motor de processamento de vídeo e FFmpeg
 ├── utils.py                         # Utilitários auxiliares do sistema e instalador do FFmpeg
+├── i18n.py                          # Sistema de internacionalização (7 idiomas)
+├── assets/                          # Ícones da interface e bandeiras de idiomas
 ├── requirements.txt                 # Dependências do projeto
 ├── icon.ico / icon.png              # Identidade visual e ícones
+├── Roboto-BoldItalic.ttf            # Fonte dos carimbos de tempo do mosaico
 ├── GERAR_EXECUTAVEL_COM_1_CLIQUE.bat # Script de automação de build (PyInstaller)
 ├── ABRIR_PASTA_DO_EXECUTAVEL.bat     # Atalho para pasta dist
 ├── GUIA_PASSO_A_PASSO.md            # Guia passo a passo complementar

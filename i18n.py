@@ -116,6 +116,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} vídeo(s) removido(s) da fila.",
         "msg_queue_processing": "Processando fila em segundo plano...",
         "msg_progress_line": "📊 Vídeos: {curr}/{total}  |  ⏱️ Restante do Vídeo: {item_eta}  |  ⏳ Restante da Fila: {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Concluídos: {done}/{total} ({pct:.1f}%)  |  ⚡ Ativos: {active}  |  ⏳ Restante da Fila: {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Restante: {item_eta}",
         "msg_resumed": "Processamento retomado.",
         "msg_paused": "Processamento pausado.",
         "msg_skipping": "⏭️ Pulando vídeo atual e avançando para o próximo...",
@@ -156,8 +158,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Falha no Download",
         "msg_ffmpeg_dl_fail_body": "Erro: {msg}\nBaixe o FFmpeg manualmente e coloque ffmpeg.exe e ffprobe.exe na pasta do aplicativo.",
         "msg_ffmpeg_extract_fail": "Não foi possível extrair os executáveis do FFmpeg.",
-        "msg_close_busy_title": "Operação em Andamento",
-        "msg_close_busy_body": "Há processamentos em andamento nas abas: {tabs}.\n\nDeseja realmente interromper e fechar o aplicativo?",
+        "msg_close_busy_title": "⚠️ Processamento em Andamento",
+        "msg_close_busy_body": "O aplicativo ainda não terminou de processar todos os vídeos da fila.\n\n• Abas ativas: {tabs}\n• Vídeos restantes: {count} vídeo(s) ainda não concluído(s)\n\nSe você fechar agora, a conversão em andamento será interrompida (sem corromper seus arquivos originais) e os vídeos restantes não serão processados.\n\nTem certeza que deseja fechar o aplicativo?",
+        "msg_close_pending_title": "⚠️ Vídeos Pendentes na Fila",
+        "msg_close_pending_body": "Ainda existem {count} vídeo(s) na fila que não foram processados (abas: {tabs}).\n\nSe você fechar agora, a lista será perdida e precisará adicionar os vídeos novamente depois.\n\nDeseja realmente fechar o aplicativo?",
+        "btn_yes_close": "Sim, fechar",
+        "btn_no_keep_processing": "Não, continuar processando",
+        "btn_no_go_back": "Não, voltar",
         # Processor & Mosaic Image Header
         "unknown": "Desconhecido",
         "none": "Nenhum",
@@ -239,6 +246,13 @@ TRANSLATIONS = {
         "countdown_msg": "Todas as filas foram concluídas!\n\nAção programada: {action}\nExecutando automaticamente em {secs} segundo(s)...",
         "btn_run_now": "▶️ Executar Agora",
         "msg_post_action_cancelled": "Ação programada cancelada pelo usuário.",
+        "tip_done_convert_saved": "✅ Concluído ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Tamanho: {init} → {final}\n🎉 Economia: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Concluído ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Tamanho: {init} → {final}\n📈 Aumento: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Concluído ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Tamanho: {init} → {final}\n⚖️ Tamanho praticamente idêntico",
+        "tip_done_mosaic": "✅ Mosaico gerado com sucesso!\n⏱️ Tempo: {elapsed}\n🖼️ Tamanho da imagem: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Proteção térmica ativa)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ Resfriando GPU ({temp}°C)...",
         "tip_options_guide": "Abre um guia rápido explicando Compressão, Codec (H.264 / H.265), Resolução, Velocidade e GPU.",
         "guide_title": "Guia das Opções de Conversão e Desempenho",
         "guide_html": (
@@ -273,7 +287,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normal (Padrão):</b> usa cerca de 50% do processador em prioridade baixa e mantém a GPU desligada. Ideal para deixar convertendo enquanto você <b>joga videogame ou trabalha pesado</b> sem travar o computador.</li>"
             "<li><b>⚡ Rápido:</b> usa ~75% do processador. Indicado para quando você está apenas navegando ou em tarefas leves.</li>"
-            "<li><b>🚀 Turbo:</b> usa ~85% a 90% do processador (sempre reservando núcleos livres para o Windows não travar). Ideal para quando o PC está livre.</li>"
+            "<li><b>🚀 Turbo:</b> usa ~85% a 90% do processador (sempre reservando núcleos livres para o Windows não travar). Com GPU ativa, processa até <b>2 vídeos em paralelo</b> (com proteção térmica automática a 80&deg;C).</li>"
             "<li><b>🎮 Usar GPU (disponível nos modos Rápido e Turbo):</b> usa a placa de vídeo (NVIDIA, Intel ou AMD) para converter <b>3x a 5x mais rápido</b>.<br>"
             "<span style='color:#FAB387;'><b>Atenção:</b> arquivos convertidos pela GPU costumam ficar um pouco maiores (~10% a 25%) do que pela CPU na mesma qualidade, e não é indicado usar a GPU enquanto joga.</span></li>"
             "</ul>"
@@ -369,6 +383,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} video(s) removed from the queue.",
         "msg_queue_processing": "Processing queue in the background...",
         "msg_progress_line": "📊 Videos: {curr}/{total}  |  ⏱️ Video ETA: {item_eta}  |  ⏳ Queue ETA: {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Completed: {done}/{total} ({pct:.1f}%)  |  ⚡ Active: {active}  |  ⏳ Queue ETA: {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ ETA: {item_eta}",
         "msg_resumed": "Processing resumed.",
         "msg_paused": "Processing paused.",
         "msg_skipping": "⏭️ Skipping current video and moving to the next...",
@@ -407,8 +423,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Download Failed",
         "msg_ffmpeg_dl_fail_body": "Error: {msg}\nDownload FFmpeg manually and place ffmpeg.exe and ffprobe.exe in the application folder.",
         "msg_ffmpeg_extract_fail": "Could not extract FFmpeg executables.",
-        "msg_close_busy_title": "Operation in Progress",
-        "msg_close_busy_body": "Processing is currently running in tabs: {tabs}.\n\nDo you really want to stop and close the application?",
+        "msg_close_busy_title": "⚠️ Processing in Progress",
+        "msg_close_busy_body": "The application has not finished processing all videos in the queue yet.\n\n• Active tabs: {tabs}\n• Remaining videos: {count} unfinished video(s)\n\nIf you close now, the current conversion will be stopped (your original files remain safe) and the remaining videos will not be processed.\n\nAre you sure you want to close the application?",
+        "msg_close_pending_title": "⚠️ Pending Videos in Queue",
+        "msg_close_pending_body": "There are still {count} video(s) in the queue that have not been processed yet (tabs: {tabs}).\n\nIf you close now, the queue list will be lost and you will need to add the videos again later.\n\nDo you really want to close the application?",
+        "btn_yes_close": "Yes, close",
+        "btn_no_keep_processing": "No, keep processing",
+        "btn_no_go_back": "No, go back",
         "unknown": "Unknown",
         "none": "None",
         "mosaic_file": "File: {name}",
@@ -487,6 +508,13 @@ TRANSLATIONS = {
         "countdown_msg": "All queues have completed!\n\nScheduled action: {action}\nRunning automatically in {secs} second(s)...",
         "btn_run_now": "▶️ Run Now",
         "msg_post_action_cancelled": "Scheduled action cancelled by user.",
+        "tip_done_convert_saved": "✅ Done ({fmt})\n⏱️ Time: {elapsed}\n📦 Size: {init} → {final}\n🎉 Saved: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Done ({fmt})\n⏱️ Time: {elapsed}\n📦 Size: {init} → {final}\n📈 Increased: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Done ({fmt})\n⏱️ Time: {elapsed}\n📦 Size: {init} → {final}\n⚖️ Virtually unchanged size",
+        "tip_done_mosaic": "✅ Mosaic generated successfully!\n⏱️ Time: {elapsed}\n🖼️ Image size: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Thermal protection active)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ Cooling GPU ({temp}°C)...",
         "tip_options_guide": "Opens a quick guide explaining Compression, Codec (H.264 / H.265), Resolution, Speed Modes, and GPU.",
         "guide_title": "Conversion & Performance Options Guide",
         "guide_html": (
@@ -521,7 +549,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normal (Default):</b> uses ~50% CPU at low priority and keeps GPU disabled. Ideal while <b>gaming or doing heavy work</b> without freezing the PC.</li>"
             "<li><b>⚡ Fast:</b> uses ~75% CPU. Best for browsing or light tasks.</li>"
-            "<li><b>🚀 Turbo:</b> uses ~85% to 90% CPU (always leaving free cores so Windows stays responsive). Best when the PC is idle.</li>"
+            "<li><b>🚀 Turbo:</b> uses ~85% to 90% CPU (always leaving free cores so Windows stays responsive). With GPU enabled, processes up to <b>2 videos in parallel</b> (with automatic 80&deg;C thermal protection).</li>"
             "<li><b>🎮 Use GPU (available in Fast and Turbo):</b> uses your graphics card (NVIDIA, Intel, or AMD) to convert <b>3x to 5x faster</b>.<br>"
             "<span style='color:#FAB387;'><b>Note:</b> GPU-encoded files are usually slightly larger (~10% to 25%) than CPU at the same quality, and GPU encoding is not recommended while gaming.</span></li>"
             "</ul>"
@@ -617,6 +645,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} video(s) eliminado(s) de la cola.",
         "msg_queue_processing": "Procesando cola en segundo plano...",
         "msg_progress_line": "📊 Videos: {curr}/{total}  |  ⏱️ Restante del Video: {item_eta}  |  ⏳ Restante de la Cola: {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Completados: {done}/{total} ({pct:.1f}%)  |  ⚡ Activos: {active}  |  ⏳ Restante de la Cola: {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Restante: {item_eta}",
         "msg_resumed": "Procesamiento reanudado.",
         "msg_paused": "Procesamiento en pausa.",
         "msg_skipping": "⏭️ Saltando video actual y avanzando al siguiente...",
@@ -655,8 +685,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Error en la Descarga",
         "msg_ffmpeg_dl_fail_body": "Error: {msg}\nDescarga FFmpeg manualmente y coloca ffmpeg.exe y ffprobe.exe en la carpeta de la aplicación.",
         "msg_ffmpeg_extract_fail": "No se pudieron extraer los ejecutables de FFmpeg.",
-        "msg_close_busy_title": "Operación en Curso",
-        "msg_close_busy_body": "Hay procesos en curso en las pestañas: {tabs}.\n\n¿Realmente deseas interrumpir y cerrar la aplicación?",
+        "msg_close_busy_title": "⚠️ Procesamiento en Curso",
+        "msg_close_busy_body": "La aplicación aún no ha terminado de procesar todos los videos de la cola.\n\n• Pestañas activas: {tabs}\n• Videos restantes: {count} video(s) sin terminar\n\nSi cierras ahora, la conversión actual se detendrá (tus archivos originales permanecerán seguros) y los videos restantes no se procesarán.\n\n¿Seguro que deseas cerrar la aplicación?",
+        "msg_close_pending_title": "⚠️ Videos Pendientes en la Cola",
+        "msg_close_pending_body": "Todavía hay {count} video(s) en la cola que no se han procesado (pestañas: {tabs}).\n\nSi cierras ahora, la lista se perderá y tendrás que agregar los videos nuevamente.\n\n¿Realmente deseas cerrar la aplicación?",
+        "btn_yes_close": "Sí, cerrar",
+        "btn_no_keep_processing": "No, seguir procesando",
+        "btn_no_go_back": "No, volver",
         "unknown": "Desconocido",
         "none": "Ninguno",
         "mosaic_file": "Archivo: {name}",
@@ -735,6 +770,13 @@ TRANSLATIONS = {
         "countdown_msg": "¡Todas las colas han terminado!\n\nAcción programada: {action}\nEjecutando automáticamente en {secs} segundo(s)...",
         "btn_run_now": "▶️ Ejecutar Ahora",
         "msg_post_action_cancelled": "Acción programada cancelada por el usuario.",
+        "tip_done_convert_saved": "✅ Completado ({fmt})\n⏱️ Tiempo: {elapsed}\n📦 Tamaño: {init} → {final}\n🎉 Ahorro: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Completado ({fmt})\n⏱️ Tiempo: {elapsed}\n📦 Tamaño: {init} → {final}\n📈 Aumento: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Completado ({fmt})\n⏱️ Tiempo: {elapsed}\n📦 Tamaño: {init} → {final}\n⚖️ Tamaño prácticamente idéntico",
+        "tip_done_mosaic": "✅ ¡Mosaico generado con éxito!\n⏱️ Tiempo: {elapsed}\n🖼️ Tamaño de imagen: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Protección térmica activa)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ Enfriando GPU ({temp}°C)...",
         "tip_options_guide": "Abre una guía rápida que explica Compresión, Códec (H.264 / H.265), Resolución, Velocidad y GPU.",
         "guide_title": "Guía de Opciones de Conversión y Rendimiento",
         "guide_html": (
@@ -769,7 +811,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normal (Predet.):</b> ~50% CPU en prioridad baja y GPU desactivada. Ideal mientras <b>juegas o trabajas pesado</b>.</li>"
             "<li><b>⚡ Rápido:</b> ~75% CPU. Recomendado para tareas ligeras.</li>"
-            "<li><b>🚀 Turbo:</b> ~85% a 90% CPU (siempre deja núcleos libres para Windows). Ideal con el PC libre.</li>"
+            "<li><b>🚀 Turbo:</b> ~85% a 90% CPU (siempre deja núcleos libres para Windows). Con GPU activa, procesa hasta <b>2 videos en paralelo</b> (con protección térmica automática a 80&deg;C).</li>"
             "<li><b>🎮 Usar GPU (en Rápido y Turbo):</b> convierte <b>3x a 5x más rápido</b> usando NVIDIA, Intel o AMD.<br>"
             "<span style='color:#FAB387;'><b>Atención:</b> los archivos con GPU suelen quedar ~10% a 25% más grandes que con CPU y no se recomienda mientras juegas.</span></li>"
             "</ul>"
@@ -865,6 +907,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} vidéo(s) retirée(s) de la file.",
         "msg_queue_processing": "Traitement de la file en arrière-plan...",
         "msg_progress_line": "📊 Vidéos : {curr}/{total}  |  ⏱️ Restant Vidéo : {item_eta}  |  ⏳ Restant File : {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Terminés : {done}/{total} ({pct:.1f}%)  |  ⚡ Actifs : {active}  |  ⏳ Restant File : {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Restant : {item_eta}",
         "msg_resumed": "Traitement repris.",
         "msg_paused": "Traitement en pause.",
         "msg_skipping": "⏭️ Passage à la vidéo suivante...",
@@ -903,8 +947,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Échec du Téléchargement",
         "msg_ffmpeg_dl_fail_body": "Erreur : {msg}\nTéléchargez FFmpeg manuellement et placez ffmpeg.exe et ffprobe.exe dans le dossier de l'application.",
         "msg_ffmpeg_extract_fail": "Impossible d'extraire les exécutables FFmpeg.",
-        "msg_close_busy_title": "Opération en Cours",
-        "msg_close_busy_body": "Des traitements sont en cours dans les onglets : {tabs}.\n\nVoulez-vous vraiment interrompre et fermer l'application ?",
+        "msg_close_busy_title": "⚠️ Traitement en Cours",
+        "msg_close_busy_body": "L'application n'a pas encore fini de traiter toutes les vidéos de la file.\n\n• Onglets actifs : {tabs}\n• Vidéos restantes : {count} vidéo(s) non terminée(s)\n\nSi vous fermez maintenant, la conversion en cours sera arrêtée (vos fichiers d'origine restent intacts) et les vidéos restantes ne seront pas traitées.\n\nVoulez-vous vraiment fermer l'application ?",
+        "msg_close_pending_title": "⚠️ Vidéos en Attente dans la File",
+        "msg_close_pending_body": "Il reste encore {count} vidéo(s) non traitée(s) dans la file (onglets : {tabs}).\n\nSi vous fermez maintenant, la liste sera perdue et vous devrez ajouter les vidéos à nouveau.\n\nVoulez-vous vraiment fermer l'application ?",
+        "btn_yes_close": "Oui, fermer",
+        "btn_no_keep_processing": "Non, continuer",
+        "btn_no_go_back": "Non, revenir",
         "unknown": "Inconnu",
         "none": "Aucun",
         "mosaic_file": "Fichier : {name}",
@@ -983,6 +1032,13 @@ TRANSLATIONS = {
         "countdown_msg": "Toutes les files sont terminées !\n\nAction programmée : {action}\nExécution automatique dans {secs} seconde(s)...",
         "btn_run_now": "▶️ Exécuter Maintenant",
         "msg_post_action_cancelled": "Action programmée annulée par l'utilisateur.",
+        "tip_done_convert_saved": "✅ Terminé ({fmt})\n⏱️ Temps : {elapsed}\n📦 Taille : {init} → {final}\n🎉 Économie : {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Terminé ({fmt})\n⏱️ Temps : {elapsed}\n📦 Taille : {init} → {final}\n📈 Augmentation : {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Terminé ({fmt})\n⏱️ Temps : {elapsed}\n📦 Taille : {init} → {final}\n⚖️ Taille quasi identique",
+        "tip_done_mosaic": "✅ Mosaïque générée avec succès !\n⏱️ Temps : {elapsed}\n🖼️ Taille de l'image : {size}",
+        "gpu_monitor_label": "🌡️ GPU : {temp}°C  |  Encode : {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU : {temp}°C (Protection thermique active)  |  Encode : {enc}%",
+        "msg_gpu_cooling": "🌡️ Refroidissement GPU ({temp}°C)...",
         "tip_options_guide": "Ouvre un guide rapide expliquant Compression, Codec (H.264 / H.265), Résolution, Vitesse et GPU.",
         "guide_title": "Guide des Options de Conversion et de Performances",
         "guide_html": (
@@ -1017,7 +1073,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normal (Défaut) :</b> ~50% CPU en priorité basse, GPU désactivé. Idéal en <b>jouant ou travaillant</b>.</li>"
             "<li><b>⚡ Rapide :</b> ~75% CPU pour les tâches légères.</li>"
-            "<li><b>🚀 Turbo :</b> ~85% à 90% CPU (garde des cœurs libres pour Windows).</li>"
+            "<li><b>🚀 Turbo :</b> ~85% à 90% CPU (garde des cœurs libres pour Windows). Avec GPU actif, traite jusqu'à <b>2 vidéos en parallèle</b> (protection thermique automatique à 80&deg;C).</li>"
             "<li><b>🎮 Utiliser GPU (Rapide / Turbo) :</b> conversion <b>3x à 5x plus rapide</b> via NVIDIA, Intel ou AMD.<br>"
             "<span style='color:#FAB387;'><b>Attention :</b> fichiers ~10% à 25% plus gros qu'avec le CPU, déconseillé en jeu.</span></li>"
             "</ul>"
@@ -1113,6 +1169,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} video rimossi dalla coda.",
         "msg_queue_processing": "Elaborazione della coda in background...",
         "msg_progress_line": "📊 Video: {curr}/{total}  |  ⏱️ Tempo Video: {item_eta}  |  ⏳ Tempo Coda: {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Completati: {done}/{total} ({pct:.1f}%)  |  ⚡ Attivi: {active}  |  ⏳ Tempo Coda: {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Rimasto: {item_eta}",
         "msg_resumed": "Elaborazione ripresa.",
         "msg_paused": "Elaborazione in pausa.",
         "msg_skipping": "⏭️ Salto del video corrente e passaggio al successivo...",
@@ -1151,8 +1209,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Download Fallito",
         "msg_ffmpeg_dl_fail_body": "Errore: {msg}\nScarica FFmpeg manualmente e inserisci ffmpeg.exe e ffprobe.exe nella cartella dell'app.",
         "msg_ffmpeg_extract_fail": "Impossibile estrarre gli eseguibili di FFmpeg.",
-        "msg_close_busy_title": "Operazione in Corso",
-        "msg_close_busy_body": "Elaborazioni in corso nelle schede: {tabs}.\n\nVuoi davvero interrompere e chiudere l'applicazione?",
+        "msg_close_busy_title": "⚠️ Elaborazione in Corso",
+        "msg_close_busy_body": "L'applicazione non ha ancora terminato di elaborare tutti i video in coda.\n\n• Schede attive: {tabs}\n• Video rimanenti: {count} video non completato/i\n\nSe chiudi ora, la conversione corrente verrà interrotta (i file originali resteranno al sicuro) e i video rimanenti non verranno elaborati.\n\nSei sicuro di voler chiudere l'applicazione?",
+        "msg_close_pending_title": "⚠️ Video in Attesa nella Coda",
+        "msg_close_pending_body": "Ci sono ancora {count} video nella coda che non sono stati elaborati (schede: {tabs}).\n\nSe chiudi ora, la lista andrà persa e dovrai aggiungere nuovamente i video.\n\nVuoi davvero chiudere l'applicazione?",
+        "btn_yes_close": "Sì, chiudi",
+        "btn_no_keep_processing": "No, continua",
+        "btn_no_go_back": "No, torna indietro",
         "unknown": "Sconosciuto",
         "none": "Nessuno",
         "mosaic_file": "File: {name}",
@@ -1231,6 +1294,13 @@ TRANSLATIONS = {
         "countdown_msg": "Tutte le code sono terminate!\n\nAzione programmata: {action}\nEsecuzione automatica tra {secs} secondo/i...",
         "btn_run_now": "▶️ Esegui Ora",
         "msg_post_action_cancelled": "Azione programmata annullata dall'utente.",
+        "tip_done_convert_saved": "✅ Completato ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Dimensione: {init} → {final}\n🎉 Risparmio: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Completato ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Dimensione: {init} → {final}\n📈 Aumento: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Completato ({fmt})\n⏱️ Tempo: {elapsed}\n📦 Dimensione: {init} → {final}\n⚖️ Dimensione pressoché identica",
+        "tip_done_mosaic": "✅ Mosaico generato con successo!\n⏱️ Tempo: {elapsed}\n🖼️ Dimensione immagine: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Protezione termica attiva)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ Raffreddamento GPU ({temp}°C)...",
         "tip_options_guide": "Apre una guida rapida su Compressione, Codec (H.264 / H.265), Risoluzione, Velocità e GPU.",
         "guide_title": "Guida alle Opzioni di Conversione e Prestazioni",
         "guide_html": (
@@ -1265,7 +1335,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normale (Predef.):</b> ~50% CPU a priorità bassa, GPU spenta. Ideale mentre <b>giochi o lavori</b>.</li>"
             "<li><b>⚡ Rapida:</b> ~75% CPU per attività leggere.</li>"
-            "<li><b>🚀 Turbo:</b> ~85%–90% CPU lasciando core liberi per Windows.</li>"
+            "<li><b>🚀 Turbo:</b> ~85%–90% CPU lasciando core liberi per Windows. Con GPU attiva elabora fino a <b>2 video in parallelo</b> (protezione termica automatica a 80&deg;C).</li>"
             "<li><b>🎮 Usa GPU (Rapida / Turbo):</b> converte <b>3x–5x più velocemente</b> con NVIDIA, Intel o AMD.<br>"
             "<span style='color:#FAB387;'><b>Attenzione:</b> file ~10%–25% più grandi rispetto alla CPU; sconsigliato mentre si gioca.</span></li>"
             "</ul>"
@@ -1361,6 +1431,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ {count} Video(s) aus der Warteschlange entfernt.",
         "msg_queue_processing": "Warteschlange wird im Hintergrund verarbeitet...",
         "msg_progress_line": "📊 Videos: {curr}/{total}  |  ⏱️ Video-ETA: {item_eta}  |  ⏳ Gesamt-ETA: {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Fertig: {done}/{total} ({pct:.1f}%)  |  ⚡ Aktiv: {active}  |  ⏳ Gesamt-ETA: {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Verbleibend: {item_eta}",
         "msg_resumed": "Verarbeitung fortgesetzt.",
         "msg_paused": "Verarbeitung pausiert.",
         "msg_skipping": "⏭️ Aktuelles Video wird übersprungen...",
@@ -1399,8 +1471,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Download fehlgeschlagen",
         "msg_ffmpeg_dl_fail_body": "Fehler: {msg}\nLaden Sie FFmpeg manuell herunter und legen Sie ffmpeg.exe und ffprobe.exe in den Programmordner.",
         "msg_ffmpeg_extract_fail": "FFmpeg-Dateien konnten nicht entpackt werden.",
-        "msg_close_busy_title": "Vorgang läuft",
-        "msg_close_busy_body": "In folgenden Tabs laufen noch Vorgänge: {tabs}.\n\nMöchten Sie wirklich abbrechen und die Anwendung schließen?",
+        "msg_close_busy_title": "⚠️ Verarbeitung läuft",
+        "msg_close_busy_body": "Die Anwendung hat noch nicht alle Videos in der Warteschlange verarbeitet.\n\n• Aktive Tabs: {tabs}\n• Verbleibende Videos: {count} noch nicht abgeschlossen\n\nWenn Sie jetzt schließen, wird die laufende Konvertierung gestoppt (Ihre Originaldateien bleiben sicher) und die restlichen Videos werden nicht verarbeitet.\n\nMöchten Sie die Anwendung wirklich schließen?",
+        "msg_close_pending_title": "⚠️ Ausstehende Videos in der Warteschlange",
+        "msg_close_pending_body": "Es befinden sich noch {count} unverarbeitete Video(s) in der Warteschlange (Tabs: {tabs}).\n\nWenn Sie jetzt schließen, geht die Liste verloren und Sie müssen die Videos später erneut hinzufügen.\n\nMöchten Sie die Anwendung wirklich schließen?",
+        "btn_yes_close": "Ja, schließen",
+        "btn_no_keep_processing": "Nein, weiterarbeiten",
+        "btn_no_go_back": "Nein, zurück",
         "unknown": "Unbekannt",
         "none": "Keine",
         "mosaic_file": "Datei: {name}",
@@ -1479,6 +1556,13 @@ TRANSLATIONS = {
         "countdown_msg": "Alle Warteschlangen wurden abgeschlossen!\n\nGeplante Aktion: {action}\nAutomatische Ausführung in {secs} Sekunde(n)...",
         "btn_run_now": "▶️ Jetzt ausführen",
         "msg_post_action_cancelled": "Geplante Aktion vom Benutzer abgebrochen.",
+        "tip_done_convert_saved": "✅ Fertig ({fmt})\n⏱️ Dauer: {elapsed}\n📦 Größe: {init} → {final}\n🎉 Ersparnis: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Fertig ({fmt})\n⏱️ Dauer: {elapsed}\n📦 Größe: {init} → {final}\n📈 Zunahme: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Fertig ({fmt})\n⏱️ Dauer: {elapsed}\n📦 Größe: {init} → {final}\n⚖️ Größe nahezu unverändert",
+        "tip_done_mosaic": "✅ Mosaik erfolgreich erstellt!\n⏱️ Dauer: {elapsed}\n🖼️ Bildgröße: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Hitzeschutz aktiv)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ GPU kühlt ab ({temp}°C)...",
         "tip_options_guide": "Öffnet eine kurze Anleitung zu Komprimierung, Codec (H.264 / H.265), Auflösung, Tempo und GPU.",
         "guide_title": "Anleitung: Konvertierungs- und Leistungsoptionen",
         "guide_html": (
@@ -1513,7 +1597,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Normal (Standard):</b> ~50% CPU, niedrige Priorität, GPU aus. Sicher beim <b>Spielen &amp; Arbeiten</b>.</li>"
             "<li><b>⚡ Schnell:</b> ~75% CPU für leichte Aufgaben.</li>"
-            "<li><b>🚀 Turbo:</b> ~85%–90% CPU (lässt Kerne für Windows frei).</li>"
+            "<li><b>🚀 Turbo:</b> ~85%–90% CPU (lässt Kerne für Windows frei). Mit GPU verarbeitet es bis zu <b>2 Videos parallel</b> (automatischer Hitzeschutz bei 80&deg;C).</li>"
             "<li><b>🎮 GPU nutzen (Schnell / Turbo):</b> <b>3x–5x schneller</b> via NVIDIA, Intel oder AMD.<br>"
             "<span style='color:#FAB387;'><b>Hinweis:</b> GPU-Dateien sind meist ~10%–25% größer als CPU-Dateien; nicht empfohlen beim Spielen.</span></li>"
             "</ul>"
@@ -1609,6 +1693,8 @@ TRANSLATIONS = {
         "msg_removed": "🗑️ Удалено видео из очереди: {count}.",
         "msg_queue_processing": "Обработка очереди в фоновом режиме...",
         "msg_progress_line": "📊 Видео: {curr}/{total}  |  ⏱️ Осталось (видео): {item_eta}  |  ⏳ Осталось (очередь): {queue_eta}  |  [{name}] {status}",
+        "msg_queue_summary_bar": "📊 Готово: {done}/{total} ({pct:.1f}%)  |  ⚡ Активно: {active}  |  ⏳ Осталось (очередь): {queue_eta}",
+        "msg_active_video_line": "🎬 #{num} [{name}] {status}  •  ⏱️ Осталось: {item_eta}",
         "msg_resumed": "Обработка возобновлена.",
         "msg_paused": "Обработка приостановлена.",
         "msg_skipping": "⏭️ Пропуск текущего видео и переход к следующему...",
@@ -1647,8 +1733,13 @@ TRANSLATIONS = {
         "msg_ffmpeg_dl_fail_title": "Ошибка загрузки",
         "msg_ffmpeg_dl_fail_body": "Ошибка: {msg}\nСкачайте FFmpeg вручную и поместите ffmpeg.exe и ffprobe.exe в папку приложения.",
         "msg_ffmpeg_extract_fail": "Не удалось извлечь исполняемые файлы FFmpeg.",
-        "msg_close_busy_title": "Выполняется операция",
-        "msg_close_busy_body": "Обработка выполняется во вкладках: {tabs}.\n\nВы действительно хотите прервать работу и закрыть приложение?",
+        "msg_close_busy_title": "⚠️ Выполняется обработка",
+        "msg_close_busy_body": "Приложение ещё не завершило обработку всех видео в очереди.\n\n• Активные вкладки: {tabs}\n• Осталось видео: {count} ещё не завершено\n\nЕсли закрыть сейчас, текущая конвертация будет остановлена (исходные файлы останутся в безопасности), а оставшиеся видео не будут обработаны.\n\nВы уверены, что хотите закрыть приложение?",
+        "msg_close_pending_title": "⚠️ Есть ожидающие видео в очереди",
+        "msg_close_pending_body": "В очереди осталось {count} необработанных видео (вкладки: {tabs}).\n\nЕсли закрыть сейчас, список будет потерян и видео придётся добавить заново.\n\nВы действительно хотите закрыть приложение?",
+        "btn_yes_close": "Да, закрыть",
+        "btn_no_keep_processing": "Нет, продолжить",
+        "btn_no_go_back": "Нет, вернуться",
         "unknown": "Неизвестно",
         "none": "Нет",
         "mosaic_file": "Файл: {name}",
@@ -1727,6 +1818,13 @@ TRANSLATIONS = {
         "countdown_msg": "Все очереди завершены!\n\nДействие: {action}\nАвтовыполнение через {secs} сек...",
         "btn_run_now": "▶️ Выполнить сейчас",
         "msg_post_action_cancelled": "Запланированное действие отменено пользователем.",
+        "tip_done_convert_saved": "✅ Готово ({fmt})\n⏱️ Время: {elapsed}\n📦 Размер: {init} → {final}\n🎉 Экономия: {diff} (-{pct:.1f}%)",
+        "tip_done_convert_inc": "✅ Готово ({fmt})\n⏱️ Время: {elapsed}\n📦 Размер: {init} → {final}\n📈 Увеличение: {diff} (+{pct:.1f}%)",
+        "tip_done_convert_same": "✅ Готово ({fmt})\n⏱️ Время: {elapsed}\n📦 Размер: {init} → {final}\n⚖️ Размер почти не изменился",
+        "tip_done_mosaic": "✅ Мозаика успешно создана!\n⏱️ Время: {elapsed}\n🖼️ Размер изображения: {size}",
+        "gpu_monitor_label": "🌡️ GPU: {temp}°C  |  Encode: {enc}%",
+        "gpu_monitor_thermal": "🔥 GPU: {temp}°C (Термозащита активна)  |  Encode: {enc}%",
+        "msg_gpu_cooling": "🌡️ Охлаждение GPU ({temp}°C)...",
         "tip_options_guide": "Открывает краткую справку о сжатии, кодеках (H.264 / H.265), разрешении, скорости и GPU.",
         "guide_title": "Справка по настройкам конвертации и скорости",
         "guide_html": (
@@ -1761,7 +1859,7 @@ TRANSLATIONS = {
             "<ul>"
             "<li><b>🐢 Обычный (по умолч.):</b> ~50% CPU, низкий приоритет, GPU выкл. Безопасно для <b>игр и работы</b>.</li>"
             "<li><b>⚡ Быстрый:</b> ~75% CPU для лёгких задач.</li>"
-            "<li><b>🚀 Турбо:</b> ~85%–90% CPU (оставляет ядра для Windows).</li>"
+            "<li><b>🚀 Турбо:</b> ~85%–90% CPU (оставляет ядра для Windows). С GPU обрабатывает до <b>2 видео параллельно</b> (автоматическая термозащита при 80&deg;C).</li>"
             "<li><b>🎮 Исп. GPU (Быстрый / Турбо):</b> конвертация <b>в 3–5 раз быстрее</b> на NVIDIA, Intel или AMD.<br>"
             "<span style='color:#FAB387;'><b>Внимание:</b> файлы через GPU обычно на ~10%–25% больше, чем через CPU; не рекомендуется во время игр.</span></li>"
             "</ul>"

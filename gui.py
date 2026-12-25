@@ -7,14 +7,14 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QLabel, QComboBox,
     QCheckBox, QFileDialog, QProgressBar, QGroupBox, QFrame, QMessageBox,
     QAbstractItemView, QProgressDialog, QTabWidget, QSpinBox, QButtonGroup,
-    QMenu, QApplication, QDialog, QPlainTextEdit, QStyle, QToolButton, QTextBrowser
+    QMenu, QApplication, QDialog, QPlainTextEdit, QStyle, QToolButton, QTextBrowser, QSizePolicy
 )
 
 from utils import (
     check_ffmpeg_installed, download_and_extract_ffmpeg,
     format_bytes, format_seconds, SUPPORTED_EXTENSIONS, get_resource_path,
     detect_hardware_encoders, get_hardware_encoder_display_name,
-    execute_system_post_action
+    execute_system_post_action, get_nvidia_gpu_stats
 )
 from processor import WorkerThread, probe_video
 from i18n import (
@@ -56,7 +56,7 @@ QPushButton {
     color: #CDD6F4;
     border: 1px solid #45475A;
     border-radius: 6px;
-    padding: 8px 16px;
+    padding: 6px 8px;
     font-weight: 600;
 }
 QPushButton:hover {
@@ -117,7 +117,7 @@ QComboBox, QLineEdit {
     background-color: #313244;
     border: 1px solid #45475A;
     border-radius: 6px;
-    padding: 6px 12px;
+    padding: 5px 8px;
     color: #CDD6F4;
 }
 QComboBox:hover {
@@ -263,15 +263,16 @@ def get_app_stylesheet():
     return DARK_STYLESHEET.replace("__ARROW_UP__", up_url).replace("__ARROW_DOWN__", down_url)
 
 
-def ask_yes_no(parent, title, text):
-    """Exibe diálogo de confirmação Sim/Não totalmente traduzido."""
+def ask_yes_no(parent, title, text, yes_text=None, no_text=None, icon=QMessageBox.Question):
+    """Exibe diálogo de confirmação Sim/Não totalmente traduzido (padrão seguro: Não)."""
     box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Question)
+    box.setIcon(icon)
     box.setWindowTitle(title)
     box.setText(text)
-    yes_btn = box.addButton(t("btn_yes"), QMessageBox.YesRole)
-    no_btn = box.addButton(t("btn_no"), QMessageBox.NoRole)
+    yes_btn = box.addButton(yes_text or t("btn_yes"), QMessageBox.YesRole)
+    no_btn = box.addButton(no_text or t("btn_no"), QMessageBox.NoRole)
     box.setDefaultButton(no_btn)
+    box.setEscapeButton(no_btn)
     box.exec()
     return box.clickedButton() == yes_btn
 
@@ -304,6 +305,29 @@ class GpuDetectorThread(QThread):
     def run(self):
         encoders = detect_hardware_encoders()
         self.detected_signal.emit(encoders)
+
+
+class GpuMonitorThread(QThread):
+    """Monitora temperatura e uso do encoder da GPU NVIDIA em segundo plano."""
+    stats_signal = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._running = True
+
+    def stop(self):
+        self._running = False
+
+    def run(self):
+        while self._running:
+            stats = get_nvidia_gpu_stats()
+            if not self._running:
+                break
+            self.stats_signal.emit(stats)
+            for _ in range(30):
+                if not self._running:
+                    break
+                self.msleep(100)
 
 
 class QueueSummaryDialog(QDialog):
@@ -578,6 +602,9 @@ class QueueTabWidget(QWidget):
         self.is_paused = False
         self.custom_mosaic_dir = None
         self._status_state = ("idle", {})
+        self.active_progress = {}
+        self._last_queue_eta_str = "00:00"
+        self._total_run_items = 0
         
         self.setAcceptDrops(True)
         self.init_ui()
@@ -607,12 +634,15 @@ class QueueTabWidget(QWidget):
         self.output_dir_btn = QPushButton()
         self.output_dir_btn.clicked.connect(self.select_output_directory)
 
-        # Se for o modo de apenas mosaico, mantém layout compacto em 1 linha
+        # Se for o modo de apenas mosaico, organiza em 2 linhas compactas (sem cortes em ~960px)
         if self.mode == "mosaic_only":
-            settings_layout = QHBoxLayout(self.settings_group)
-            settings_layout.setContentsMargins(12, 12, 12, 12)
-            settings_layout.setSpacing(15)
-            settings_layout.addLayout(grid_hbox)
+            settings_vbox = QVBoxLayout(self.settings_group)
+            settings_vbox.setContentsMargins(12, 12, 12, 10)
+            settings_vbox.setSpacing(8)
+
+            m_row1 = QHBoxLayout()
+            m_row1.setSpacing(12)
+            m_row1.addLayout(grid_hbox)
 
             self.col_lbl = QLabel()
             self.cols_spin = QSpinBox()
@@ -631,7 +661,12 @@ class QueueTabWidget(QWidget):
             spin_hbox.addWidget(self.cols_spin)
             spin_hbox.addWidget(self.row_lbl)
             spin_hbox.addWidget(self.rows_spin)
-            settings_layout.addLayout(spin_hbox)
+            m_row1.addLayout(spin_hbox)
+            m_row1.addStretch()
+            settings_vbox.addLayout(m_row1)
+
+            m_row2 = QHBoxLayout()
+            m_row2.setSpacing(14)
 
             # Formato da imagem (JPEG / PNG em Checkboxes mutuamente exclusivas)
             self.fmt_group = QButtonGroup(self)
@@ -640,12 +675,12 @@ class QueueTabWidget(QWidget):
             self.fmt_jpg_cb = QCheckBox()
             self.fmt_jpg_cb.setChecked(True)
             self.fmt_group.addButton(self.fmt_jpg_cb)
-            settings_layout.addWidget(self.fmt_jpg_cb)
+            m_row2.addWidget(self.fmt_jpg_cb)
 
             self.fmt_png_cb = QCheckBox()
             self.fmt_png_cb.setChecked(False)
             self.fmt_group.addButton(self.fmt_png_cb)
-            settings_layout.addWidget(self.fmt_png_cb)
+            m_row2.addWidget(self.fmt_png_cb)
 
             # Opção de conflito de arquivo (Sobrescrever / Numerar em Checkboxes mutuamente exclusivas)
             self.conflict_group = QButtonGroup(self)
@@ -654,25 +689,27 @@ class QueueTabWidget(QWidget):
             self.conflict_overwrite_cb = QCheckBox()
             self.conflict_overwrite_cb.setChecked(True)
             self.conflict_group.addButton(self.conflict_overwrite_cb)
-            settings_layout.addWidget(self.conflict_overwrite_cb)
+            m_row2.addWidget(self.conflict_overwrite_cb)
 
             self.conflict_number_cb = QCheckBox()
             self.conflict_number_cb.setChecked(False)
             self.conflict_group.addButton(self.conflict_number_cb)
-            settings_layout.addWidget(self.conflict_number_cb)
+            m_row2.addWidget(self.conflict_number_cb)
 
-            settings_layout.addWidget(self.output_dir_btn)
+            m_row2.addWidget(self.output_dir_btn)
+            m_row2.addStretch()
+            settings_vbox.addLayout(m_row2)
 
             # Define padrão de grade 12 x 10 na aba Apenas Imagem Mosaico
             self._set_grid_combo_by_dims(12, 10)
         else:
-            # Layout limpo em 2 linhas para MP4 e MKV
+            # Layout equilibrado em 2 linhas para MP4 e MKV (zero cortes em meia tela ~960px)
             settings_vbox = QVBoxLayout(self.settings_group)
             settings_vbox.setContentsMargins(12, 12, 12, 10)
-            settings_vbox.setSpacing(10)
+            settings_vbox.setSpacing(8)
 
             row1 = QHBoxLayout()
-            row1.setSpacing(14)
+            row1.setSpacing(10)
             row1.addLayout(grid_hbox)
 
             # Padrão nas abas de conversão (MP4 e MKV) é 9 x 7 (63 miniaturas)
@@ -686,6 +723,7 @@ class QueueTabWidget(QWidget):
 
             self.compression_lbl = QLabel()
             self.compression_combo = QComboBox()
+            self.compression_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
             self.compression_combo.addItem("", "off")
             self.compression_combo.addItem("", "balanced")
             self.compression_combo.addItem("", "strong")
@@ -708,6 +746,7 @@ class QueueTabWidget(QWidget):
 
             self.codec_lbl = QLabel()
             self.codec_combo = QComboBox()
+            self.codec_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
             self.codec_combo.addItem("", "h264")
             self.codec_combo.addItem("", "h265")
             codec_idx = self.codec_combo.findData(saved_codec)
@@ -719,6 +758,12 @@ class QueueTabWidget(QWidget):
             codec_hbox.addWidget(self.codec_lbl)
             codec_hbox.addWidget(self.codec_combo)
             row1.addLayout(codec_hbox)
+            row1.addStretch()
+            settings_vbox.addLayout(row1)
+
+            # Linha 2: Resolução + Salvar imagem mosaico + Pasta do Mosaico + Guia das Opções
+            row2 = QHBoxLayout()
+            row2.setSpacing(10)
 
             # Resolução máxima
             saved_res = str(self._tab_settings.value(f"{self.mode}_resolution", "original") or "original").lower()
@@ -728,6 +773,7 @@ class QueueTabWidget(QWidget):
 
             self.resolution_lbl = QLabel()
             self.resolution_combo = QComboBox()
+            self.resolution_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
             self.resolution_combo.addItem("", "original")
             self.resolution_combo.addItem("", "1080p")
             self.resolution_combo.addItem("", "720p")
@@ -739,14 +785,7 @@ class QueueTabWidget(QWidget):
             res_hbox.setSpacing(6)
             res_hbox.addWidget(self.resolution_lbl)
             res_hbox.addWidget(self.resolution_combo)
-            row1.addLayout(res_hbox)
-
-            row1.addStretch()
-            settings_vbox.addLayout(row1)
-
-            # Linha 2: Salvar imagem mosaico + Pasta do Mosaico + Guia das Opções
-            row2 = QHBoxLayout()
-            row2.setSpacing(15)
+            row2.addLayout(res_hbox)
 
             self.save_jpg_cb = QCheckBox()
             self.save_jpg_cb.setChecked(False)
@@ -762,9 +801,9 @@ class QueueTabWidget(QWidget):
 
         layout.addWidget(self.settings_group)
 
-        # 2. Barra de Botões de Ação
+        # 2. Barra de Botões de Ação (compacta para não cortar em meia tela ~960px)
         btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(10)
+        btn_layout.setSpacing(4)
 
         self.add_files_btn = QPushButton()
         self.add_files_btn.clicked.connect(self.add_files_dialog)
@@ -798,7 +837,7 @@ class QueueTabWidget(QWidget):
 
         btn_layout.addWidget(self.add_files_btn)
         btn_layout.addWidget(self.add_folder_btn)
-        btn_layout.addSpacing(15)
+        btn_layout.addSpacing(4)
         btn_layout.addWidget(self.start_btn)
         btn_layout.addWidget(self.pause_btn)
         btn_layout.addWidget(self.skip_btn)
@@ -833,9 +872,17 @@ class QueueTabWidget(QWidget):
         bottom_card.setObjectName("card")
         bottom_layout = QVBoxLayout(bottom_card)
         bottom_layout.setContentsMargins(12, 10, 12, 10)
+        bottom_layout.setSpacing(4)
 
         self.status_label = QLabel()
-        self.status_label.setStyleSheet("color: #A6ADC8; font-weight: 500;")
+        self.status_label.setStyleSheet("color: #CDD6F4; font-weight: 600;")
+
+        self.active_slot_labels = []
+        for _ in range(2):
+            lbl = QLabel()
+            lbl.setStyleSheet("color: #89B4FA; font-size: 12px;")
+            lbl.setVisible(False)
+            self.active_slot_labels.append(lbl)
 
         self.overall_progress = QProgressBar()
         self.overall_progress.setValue(0)
@@ -843,6 +890,8 @@ class QueueTabWidget(QWidget):
         self.overall_progress.setTextVisible(False)
 
         bottom_layout.addWidget(self.status_label)
+        for lbl in self.active_slot_labels:
+            bottom_layout.addWidget(lbl)
         bottom_layout.addWidget(self.overall_progress)
         layout.addWidget(bottom_card)
 
@@ -890,6 +939,52 @@ class QueueTabWidget(QWidget):
             self.status_label.setText(t("msg_done_convert", **kwargs))
         elif state == "progress":
             self.status_label.setText(t("msg_progress_line", **kwargs))
+        elif state == "progress_multi":
+            self._refresh_active_status_ui()
+
+    def _clear_active_slot_labels(self):
+        self.active_progress.clear()
+        for lbl in self.active_slot_labels:
+            lbl.clear()
+            lbl.setVisible(False)
+
+    def _refresh_active_status_ui(self):
+        total = len(self.queue) if self.queue else self._total_run_items
+        done_count = sum(1 for i in self.queue if i["status"] in ("done", "error", "cancelled", "skipped"))
+        active_list = sorted(self.active_progress.values(), key=lambda a: a.get("num", 0))
+        pct_overall = ((done_count + sum(a.get("pct", 0) / 100.0 for a in active_list)) / total * 100.0) if total > 0 else 0.0
+        pct_overall = min(100.0, max(0.0, pct_overall))
+
+        self._status_state = ("progress_multi", {})
+        self.status_label.setText(
+            t(
+                "msg_queue_summary_bar",
+                done=done_count,
+                total=total,
+                pct=(done_count / total * 100.0) if total > 0 else 0.0,
+                active=len(active_list),
+                queue_eta=self._last_queue_eta_str,
+            )
+        )
+        for i, lbl in enumerate(self.active_slot_labels):
+            if i < len(active_list):
+                info = active_list[i]
+                lbl.setText(
+                    t(
+                        "msg_active_video_line",
+                        num=info["num"],
+                        name=info["name"],
+                        status=info["status"],
+                        item_eta=info["eta"],
+                    )
+                )
+                lbl.setVisible(True)
+            else:
+                lbl.clear()
+                lbl.setVisible(False)
+
+        if total > 0:
+            self.overall_progress.setValue(int(pct_overall))
 
     def retranslate_ui(self):
         if self.mode == "mp4":
@@ -1002,7 +1097,10 @@ class QueueTabWidget(QWidget):
                         status_item.setToolTip(t("tip_skipped"))
 
         state, kw = self._status_state
-        self._set_status(state, **kw)
+        if state == "progress_multi" and self.active_progress:
+            self._refresh_active_status_ui()
+        else:
+            self._set_status(state, **kw)
 
     def show_options_guide(self):
         dlg = ConversionGuideDialog(self)
@@ -1332,7 +1430,8 @@ class QueueTabWidget(QWidget):
         self.queue.append({
             "path": video_path,
             "status": "pending",
-            "row": row
+            "row": row,
+            "duration": float(meta.get("duration", 0) or 0)
         })
 
     def start_queue(self):
@@ -1398,6 +1497,9 @@ class QueueTabWidget(QWidget):
         self.add_folder_btn.setEnabled(False)
         self.remove_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
+        self._clear_active_slot_labels()
+        self._total_run_items = len(pending_items)
+        self._last_queue_eta_str = "00:00"
         self._set_status("processing_bg")
 
     def toggle_pause(self):
@@ -1428,6 +1530,7 @@ class QueueTabWidget(QWidget):
     def clear_queue(self):
         self.table.setRowCount(0)
         self.queue.clear()
+        self._clear_active_slot_labels()
         self.overall_progress.setValue(0)
         self._set_status("cleared")
 
@@ -1455,25 +1558,34 @@ class QueueTabWidget(QWidget):
                 status_item = self.table.item(row, 0)
                 item_eta_str = format_seconds(item_eta_sec)
                 item["eta"] = item_eta_str
-                status_item.setText(t("status_processing_eta", eta=item_eta_str))
+                if status_item:
+                    status_item.setText(t("status_processing_eta", eta=item_eta_str))
                 
-                queue_eta_str = format_seconds(total_queue_eta_sec)
+                self._last_queue_eta_str = format_seconds(total_queue_eta_sec)
+                self._total_run_items = total_items
                 filename = os.path.basename(file_path)
-                disp_name = filename if len(filename) <= 30 else filename[:27] + "..."
+                disp_name = filename if len(filename) <= 34 else filename[:31] + "..."
                 
-                self._set_status(
-                    "progress",
-                    curr=item_index,
-                    total=total_items,
-                    item_eta=item_eta_str,
-                    queue_eta=queue_eta_str,
-                    name=disp_name,
-                    status=status_text
-                )
+                self.active_progress[file_path] = {
+                    "num": item_index,
+                    "name": disp_name,
+                    "status": status_text,
+                    "pct": pct,
+                    "eta": item_eta_str,
+                }
+                self._refresh_active_status_ui()
                 break
 
     @Slot(str, bool, str)
     def on_item_finished(self, file_path, success, message):
+        finished_key = None
+        for k in list(self.active_progress.keys()):
+            if k == file_path or os.path.splitext(k)[0] == os.path.splitext(file_path)[0]:
+                finished_key = k
+                break
+        if finished_key is not None:
+            self.active_progress.pop(finished_key, None)
+
         for item in self.queue:
             if item["path"] == file_path or os.path.splitext(item["path"])[0] == os.path.splitext(file_path)[0]:
                 row = item["row"]
@@ -1485,6 +1597,8 @@ class QueueTabWidget(QWidget):
                     item["status"] = "done"
                     status_item.setText(t("status_done"))
                     status_item.setForeground(QColor("#A6E3A1"))
+                    if message:
+                        status_item.setToolTip(message)
                     if pbar:
                         pbar.setValue(100)
                 elif "⏭️" in message or "Pulado" in message:
@@ -1504,13 +1618,20 @@ class QueueTabWidget(QWidget):
                     status_item.setToolTip(message)
                 break
                 
-        completed_count = sum(1 for i in self.queue if i["status"] in ("done", "error", "cancelled", "skipped"))
-        total = len(self.queue)
-        if total > 0:
-            self.overall_progress.setValue(int((completed_count / total) * 100))
+        if self.active_progress:
+            self._refresh_active_status_ui()
+        else:
+            for lbl in self.active_slot_labels:
+                lbl.clear()
+                lbl.setVisible(False)
+            completed_count = sum(1 for i in self.queue if i["status"] in ("done", "error", "cancelled", "skipped"))
+            total = len(self.queue)
+            if total > 0:
+                self.overall_progress.setValue(int((completed_count / total) * 100))
 
     @Slot(dict)
     def on_queue_completed(self, summary_data):
+        self._clear_active_slot_labels()
         self.start_btn.setEnabled(True)
         self.pause_btn.setEnabled(False)
         self.pause_btn.setText(t("btn_pause"))
@@ -1627,6 +1748,8 @@ class MainWindow(QMainWindow):
         self.detected_gpu_encoders = {"h264": None, "h265": None}
         self.detected_gpu_encoder = None
         self.gpu_thread = None
+        self.gpu_monitor_thread = None
+        self._last_gpu_stats = None
 
         self.resize(1180, 780)
         self.setMinimumSize(960, 640)
@@ -1641,6 +1764,7 @@ class MainWindow(QMainWindow):
         self.check_ffmpeg()
         if check_ffmpeg_installed():
             self.start_gpu_detection()
+        self.start_gpu_monitor()
 
     def init_ui(self):
         central_widget = QWidget()
@@ -1742,9 +1866,15 @@ class MainWindow(QMainWindow):
 
         main_layout.addWidget(self.tab_widget)
 
-        # Rodapé estilo HandBrake: "Quando terminar:" no canto inferior direito
+        # Rodapé: Monitor térmico da GPU (esquerda) + "Quando terminar:" estilo HandBrake (direita)
         footer_layout = QHBoxLayout()
         footer_layout.setContentsMargins(4, 2, 4, 0)
+
+        self.gpu_temp_lbl = QLabel()
+        self.gpu_temp_lbl.setStyleSheet("color: #A6E3A1; font-weight: 600; font-size: 12px;")
+        self.gpu_temp_lbl.setVisible(False)
+        footer_layout.addWidget(self.gpu_temp_lbl)
+
         footer_layout.addStretch()
 
         self.when_done_lbl = QLabel()
@@ -1795,6 +1925,32 @@ class MainWindow(QMainWindow):
         else:
             finished_tab.status_label.setText(t("msg_post_action_cancelled"))
         return True
+
+    def start_gpu_monitor(self):
+        if self.gpu_monitor_thread and self.gpu_monitor_thread.isRunning():
+            return
+        self.gpu_monitor_thread = GpuMonitorThread(self)
+        self.gpu_monitor_thread.stats_signal.connect(self.on_gpu_stats_updated)
+        self.gpu_monitor_thread.start()
+
+    @Slot(object)
+    def on_gpu_stats_updated(self, stats):
+        self._last_gpu_stats = stats
+        if not stats:
+            self.gpu_temp_lbl.setVisible(False)
+            return
+        temp_c = stats.get("temp_c", 0)
+        enc_pct = stats.get("enc_pct", 0)
+        if temp_c >= 80:
+            self.gpu_temp_lbl.setText(t("gpu_monitor_thermal", temp=temp_c, enc=enc_pct))
+            self.gpu_temp_lbl.setStyleSheet("color: #F38BA8; font-weight: bold; font-size: 12px;")
+        elif temp_c >= 75:
+            self.gpu_temp_lbl.setText(t("gpu_monitor_label", temp=temp_c, enc=enc_pct))
+            self.gpu_temp_lbl.setStyleSheet("color: #F9E2AF; font-weight: 600; font-size: 12px;")
+        else:
+            self.gpu_temp_lbl.setText(t("gpu_monitor_label", temp=temp_c, enc=enc_pct))
+            self.gpu_temp_lbl.setStyleSheet("color: #A6E3A1; font-weight: 600; font-size: 12px;")
+        self.gpu_temp_lbl.setVisible(True)
 
     def start_gpu_detection(self):
         if self.gpu_thread and self.gpu_thread.isRunning():
@@ -1997,6 +2153,9 @@ class MainWindow(QMainWindow):
             self.when_done_combo.setCurrentIndex(wd_idx)
         self.when_done_combo.blockSignals(False)
 
+        if self._last_gpu_stats:
+            self.on_gpu_stats_updated(self._last_gpu_stats)
+
         for tab in (self.tab_mp4, self.tab_mkv, self.tab_mosaic):
             tab.retranslate_ui()
 
@@ -2025,24 +2184,72 @@ class MainWindow(QMainWindow):
         self.dl_thread.finished_signal.connect(on_finished)
         self.dl_thread.start()
 
-    def closeEvent(self, event):
-        # Verifica se alguma das 3 abas está processando
-        busy_tabs = []
-        if self.tab_mp4.worker and self.tab_mp4.worker.isRunning():
-            busy_tabs.append(t("tab_name_mp4"))
-        if self.tab_mkv.worker and self.tab_mkv.worker.isRunning():
-            busy_tabs.append(t("tab_name_mkv"))
-        if self.tab_mosaic.worker and self.tab_mosaic.worker.isRunning():
-            busy_tabs.append(t("tab_name_mosaic"))
+    def _stop_gpu_monitor(self):
+        if self.gpu_monitor_thread and self.gpu_monitor_thread.isRunning():
+            self.gpu_monitor_thread.stop()
+            self.gpu_monitor_thread.wait(1000)
 
-        if busy_tabs:
-            if ask_yes_no(self, t("msg_close_busy_title"), t("msg_close_busy_body", tabs=", ".join(busy_tabs))):
-                for tab in (self.tab_mp4, self.tab_mkv, self.tab_mosaic):
+    def closeEvent(self, event):
+        tabs_info = [
+            (self.tab_mp4, t("tab_name_mp4")),
+            (self.tab_mkv, t("tab_name_mkv")),
+            (self.tab_mosaic, t("tab_name_mosaic")),
+        ]
+
+        # Situação 1: há processamento ativo em uma ou mais abas
+        busy_tab_objs = []
+        busy_tab_names = []
+        for tab, name in tabs_info:
+            if tab.worker and tab.worker.isRunning():
+                busy_tab_objs.append(tab)
+                busy_tab_names.append(name)
+
+        if busy_tab_objs:
+            remaining_count = sum(
+                1 for tab in busy_tab_objs for item in tab.queue
+                if item.get("status") in ("pending", "processing")
+            )
+            remaining_count = max(1, remaining_count)
+            confirmed = ask_yes_no(
+                self,
+                t("msg_close_busy_title"),
+                t("msg_close_busy_body", tabs=", ".join(busy_tab_names), count=remaining_count),
+                yes_text=t("btn_yes_close"),
+                no_text=t("btn_no_keep_processing"),
+                icon=QMessageBox.Warning,
+            )
+            if confirmed:
+                for tab in busy_tab_objs:
                     if tab.worker and tab.worker.isRunning():
                         tab.worker.cancel()
                         tab.worker.wait(2000)
+                self._stop_gpu_monitor()
                 event.accept()
             else:
                 event.ignore()
-        else:
-            event.accept()
+            return
+
+        # Situação 2: fila parada, mas ainda há vídeos pendentes não processados
+        pending_tab_names = []
+        pending_count = 0
+        for tab, name in tabs_info:
+            tab_pending = sum(1 for item in tab.queue if item.get("status") == "pending")
+            if tab_pending > 0:
+                pending_tab_names.append(name)
+                pending_count += tab_pending
+
+        if pending_count > 0:
+            confirmed = ask_yes_no(
+                self,
+                t("msg_close_pending_title"),
+                t("msg_close_pending_body", count=pending_count, tabs=", ".join(pending_tab_names)),
+                yes_text=t("btn_yes_close"),
+                no_text=t("btn_no_go_back"),
+                icon=QMessageBox.Warning,
+            )
+            if not confirmed:
+                event.ignore()
+                return
+
+        self._stop_gpu_monitor()
+        event.accept()

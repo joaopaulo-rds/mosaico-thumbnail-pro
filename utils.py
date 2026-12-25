@@ -55,6 +55,39 @@ def check_ffmpeg_installed():
 
 _HW_UNCHECKED = object()
 _cached_hw_encoders = _HW_UNCHECKED
+_nvidia_smi_unavailable = False
+
+
+def get_nvidia_gpu_stats():
+    """
+    Lê temperatura (°C) e uso do encoder de vídeo (%) da GPU NVIDIA via nvidia-smi.
+    Retorna {"temp_c": int, "enc_pct": int} ou None se não disponível.
+    """
+    global _nvidia_smi_unavailable
+    if _nvidia_smi_unavailable:
+        return None
+    try:
+        flags = 0x08000000 if sys.platform == "win32" else 0
+        res = subprocess.run(
+            ["nvidia-smi", "--query-gpu=temperature.gpu,utilization.encoder", "--format=csv,noheader,nounits"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            creationflags=flags,
+            timeout=2,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return None
+        first_line = res.stdout.strip().splitlines()[0]
+        parts = [p.strip() for p in first_line.split(",")]
+        if len(parts) < 2:
+            return None
+        return {"temp_c": int(float(parts[0])), "enc_pct": int(float(parts[1]))}
+    except FileNotFoundError:
+        _nvidia_smi_unavailable = True
+        return None
+    except Exception:
+        return None
 
 
 def get_performance_profile(speed_mode="normal"):
@@ -80,7 +113,7 @@ def get_performance_profile(speed_mode="normal"):
     elif mode == "turbo":
         reserve = 2 if total_cores >= 8 else 1
         ffmpeg_threads = max(2, total_cores - reserve)
-        mosaic_workers = min(12, max(6, total_cores - reserve))
+        mosaic_workers = min(8, max(6, total_cores - reserve))
         return {
             "mode": "turbo",
             "ffmpeg_threads": ffmpeg_threads,

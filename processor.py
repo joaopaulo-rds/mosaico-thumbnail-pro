@@ -61,7 +61,10 @@ def probe_video(video_path):
         data = json.loads(result.stdout)
         
         format_info = data.get("format", {})
-        duration = float(format_info.get("duration", 0))
+        try:
+            duration = float(format_info.get("duration") or 0)
+        except (ValueError, TypeError):
+            duration = 0.0
         size = int(format_info.get("size", os.path.getsize(video_path)))
         
         tags = format_info.get("tags", {})
@@ -80,6 +83,7 @@ def probe_video(video_path):
         fps = 30.0
         vcodec = t("unknown")
         acodec = t("none")
+        has_invalid_color = False
         
         def _parse_fps(rate_str):
             try:
@@ -108,6 +112,13 @@ def probe_video(video_path):
                 parsed = _parse_fps(stream.get("avg_frame_rate")) or _parse_fps(stream.get("r_frame_rate"))
                 if parsed:
                     fps = parsed
+                c_fields = (
+                    str(stream.get("color_space", "")).lower(),
+                    str(stream.get("color_transfer", "")).lower(),
+                    str(stream.get("color_primaries", "")).lower(),
+                    str(stream.get("color_range", "")).lower(),
+                )
+                has_invalid_color = any(v == "reserved" for v in c_fields)
             elif codec_type == "audio" and acodec == t("none"):
                 acodec = stream.get("codec_name", "aac").upper()
                 
@@ -119,7 +130,8 @@ def probe_video(video_path):
             "fps": fps,
             "vcodec": vcodec,
             "acodec": acodec,
-            "is_already_compressed": is_already_compressed
+            "is_already_compressed": is_already_compressed,
+            "has_invalid_color": has_invalid_color
         }
     except Exception as e:
         print(f"Erro no probe do vídeo {video_path}: {e}")
@@ -132,11 +144,27 @@ def probe_video(video_path):
             "fps": 30.0,
             "vcodec": "N/A",
             "acodec": "N/A",
-            "is_already_compressed": False
+            "is_already_compressed": False,
+            "has_invalid_color": False
         }
 
+def _get_color_fix_bsf(meta_info):
+    """
+    Corrige metadados VUI inválidos (ex.: color_space/transfer/primaries='reserved',
+    comuns em vídeos HLS/videojs) que fazem o FFmpeg 7+ falhar com 'Invalid color range'.
+    """
+    if not meta_info or not meta_info.get("has_invalid_color"):
+        return None
+    vcodec = str(meta_info.get("vcodec", "")).lower()
+    if vcodec in ("h264", "avc", "avc1"):
+        return "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0"
+    if vcodec in ("hevc", "h265"):
+        return "hevc_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0"
+    return None
+
 def _extract_frame_task(task_args):
-    i, ts, video_path, frame_path, flags = task_args
+    i, ts, video_path, frame_path, flags = task_args[:5]
+    color_bsf = task_args[5] if len(task_args) > 5 else None
     # Adicionado -threads 1 para evitar picos de 100% de CPU quando vários quadros são extraídos em paralelo
     cmd = [
         get_ffmpeg_cmd(),
@@ -144,12 +172,16 @@ def _extract_frame_task(task_args):
         "-fflags", "+genpts+discardcorrupt",
         "-ss", str(ts),
         "-threads", "1",
+    ]
+    if color_bsf:
+        cmd.extend(["-bsf:v", color_bsf])
+    cmd.extend([
         "-i", video_path,
         "-vframes", "1",
         "-q:v", "2",
         "-y",
         frame_path
-    ]
+    ])
     try:
         subprocess.run(
             cmd,
@@ -209,10 +241,11 @@ def generate_mosaic(video_path, output_jpg_path, rows, cols, meta_info, progress
     p_stitch = p_span - p_extract
     
     try:
+        color_bsf = _get_color_fix_bsf(meta_info)
         tasks = []
         for i, ts in enumerate(timestamps):
             frame_path = os.path.join(temp_dir, f"frame_{i:03d}.jpg")
-            tasks.append((i, ts, video_path, frame_path, flags))
+            tasks.append((i, ts, video_path, frame_path, flags, color_bsf))
 
         frame_results = [None] * total_frames
         completed_count = 0
@@ -421,7 +454,7 @@ def embed_cover_and_process_video(
     progress_callback=None, cancel_checker=None, process_holder=None,
     target_format="mp4", speed_mode="normal", use_gpu=False, hw_encoder=None,
     compression_level="balanced", video_codec="h264", max_resolution="original",
-    hw_encoders=None
+    hw_encoders=None, audio_mode="reencode"
 ):
     total_duration = meta_info.get("duration", 0) if meta_info else 0
     is_already_compressed = meta_info.get("is_already_compressed", False) if meta_info else False
@@ -492,13 +525,19 @@ def embed_cover_and_process_video(
     
     stderr_log_path = os.path.join(tempfile.gettempdir(), f"ffmpeg_log_{int(time.time())}_{tid}.txt")
     
+    color_bsf = _get_color_fix_bsf(meta_info)
     try:
         if target_format == "mkv":
             cmd = [
                 get_ffmpeg_cmd(), "-y",
                 "-err_detect", "ignore_err",
                 "-fflags", "+genpts+discardcorrupt",
+                "-max_error_rate", "1.0",
                 "-progress", "pipe:1",
+            ]
+            if color_bsf:
+                cmd.extend(["-bsf:v", color_bsf])
+            cmd.extend([
                 "-i", video_path,
                 "-attach", mosaic_jpg_path,
                 "-metadata:s:t", "mimetype=image/jpeg",
@@ -510,16 +549,21 @@ def embed_cover_and_process_video(
                 "-metadata", "encoder=MosaicoThumbnailPro",
                 "-metadata", "comment=MosaicoThumbnailPro_Compressed",
                 "-threads", str(threads)
-            ]
+            ])
         else: # mp4 padrão
             cmd = [
                 get_ffmpeg_cmd(), "-y",
                 "-err_detect", "ignore_err",
                 "-fflags", "+genpts+discardcorrupt",
+                "-max_error_rate", "1.0",
                 "-progress", "pipe:1",
+            ]
+            if color_bsf:
+                cmd.extend(["-bsf:v", color_bsf])
+            cmd.extend([
                 "-i", video_path,
                 "-i", mosaic_jpg_path
-            ]
+            ])
             cmd.extend(["-map", "0:v:0?", "-map", "0:a?", "-map", "1:v:0"])
             cmd.extend(["-c:v:1", "copy", "-disposition:v:1", "attached_pic"])
             cmd.extend(["-dn"])
@@ -553,9 +597,7 @@ def embed_cover_and_process_video(
                     "-cq", cq,
                     "-b:v:0", "0",
                     "-pix_fmt", "yuv420p",
-                    "-fps_mode", "vfr",
-                    "-c:a", "aac",
-                    "-af", "aresample=async=1"
+                    "-fps_mode", "vfr"
                 ])
             elif effective_gpu_enc in ("h264_qsv", "hevc_qsv"):
                 qsv_map = {
@@ -567,9 +609,7 @@ def embed_cover_and_process_video(
                     "-c:v:0", effective_gpu_enc,
                     "-global_quality", q_val,
                     "-pix_fmt", "yuv420p",
-                    "-fps_mode", "vfr",
-                    "-c:a", "aac",
-                    "-af", "aresample=async=1"
+                    "-fps_mode", "vfr"
                 ])
             elif effective_gpu_enc in ("h264_amf", "hevc_amf"):
                 amf_map = {
@@ -584,9 +624,7 @@ def embed_cover_and_process_video(
                     "-qp_i", qp_val,
                     "-qp_p", qp_val,
                     "-pix_fmt", "yuv420p",
-                    "-fps_mode", "vfr",
-                    "-c:a", "aac",
-                    "-af", "aresample=async=1"
+                    "-fps_mode", "vfr"
                 ])
             elif video_codec == "h265":
                 x265_map = {
@@ -602,9 +640,7 @@ def embed_cover_and_process_video(
                     "-preset", preset,
                     "-x265-params", f"pools={threads}:log-level=error",
                     "-pix_fmt", "yuv420p",
-                    "-fps_mode", "vfr",
-                    "-c:a", "aac",
-                    "-af", "aresample=async=1"
+                    "-fps_mode", "vfr"
                 ])
             else:
                 x264_map = {
@@ -619,10 +655,13 @@ def embed_cover_and_process_video(
                     "-crf", crf_val,
                     "-preset", preset,
                     "-pix_fmt", "yuv420p",
-                    "-fps_mode", "vfr",
-                    "-c:a", "aac",
-                    "-af", "aresample=async=1"
+                    "-fps_mode", "vfr"
                 ])
+
+            if audio_mode == "copy":
+                cmd.extend(["-c:a", "copy"])
+            else:
+                cmd.extend(["-c:a", "aac", "-af", "aresample=async=1"])
 
             if target_format == "mp4" and video_codec == "h265":
                 cmd.extend(["-tag:v:0", "hvc1"])
@@ -792,6 +831,48 @@ def embed_cover_and_process_video(
                 with open(stderr_log_path, "r", encoding="utf-8", errors="ignore") as log_file:
                     stderr_out = log_file.read()
 
+            is_audio_filter_or_decode_err = any(
+                marker in stderr_out
+                for marker in (
+                    "Parsed_aresample",
+                    "Rematrix is needed",
+                    "[af#",
+                    "[dec:aac",
+                    "Error submitting packet to decoder",
+                    "Reconfiguring filter graph because audio parameters changed",
+                )
+            )
+            cur_acodec = str(meta_info.get("acodec", "")).lower() if meta_info else ""
+            audio_copy_compatible = (
+                target_format == "mkv"
+                or cur_acodec in ("aac", "mp3", "ac3", "eac3", "alac", "opus", "flac", "mp2", "none", "n/a", "")
+            )
+            if not can_copy and audio_mode != "copy" and is_audio_filter_or_decode_err and audio_copy_compatible:
+                print(f"Aviso: erro no decodificador/filtro de áudio em {video_path}. Tentando novamente com cópia direta do áudio (-c:a copy)...")
+                if os.path.exists(temp_output):
+                    try:
+                        os.remove(temp_output)
+                    except Exception:
+                        pass
+                return embed_cover_and_process_video(
+                    video_path=video_path,
+                    mosaic_jpg_path=mosaic_jpg_path,
+                    meta_info=meta_info,
+                    compress=None,
+                    progress_callback=progress_callback,
+                    cancel_checker=cancel_checker,
+                    process_holder=process_holder,
+                    target_format=target_format,
+                    speed_mode=speed_mode,
+                    use_gpu=use_gpu,
+                    hw_encoder=hw_encoder,
+                    compression_level=compression_level,
+                    video_codec=video_codec,
+                    max_resolution=max_resolution,
+                    hw_encoders=hw_encoders,
+                    audio_mode="copy",
+                )
+
             is_mux_or_disk_err = any(
                 marker in stderr_out
                 for marker in ("Error writing trailer", "Packet duration", "No space left", "Error muxing", "Error opening output")
@@ -820,6 +901,7 @@ def embed_cover_and_process_video(
                     video_codec=video_codec,
                     max_resolution=max_resolution,
                     hw_encoders=None,
+                    audio_mode=audio_mode,
                 )
             clean_err = _clean_ffmpeg_error(stderr_out)
             raise RuntimeError(t("err_ffmpeg_convert", err=clean_err))
